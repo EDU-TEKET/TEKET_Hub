@@ -178,3 +178,13 @@ tr.lv-low td{background:var(--bad-soft)}
 .lv-ac.yes button{color:var(--ok)}.lv-ac.no button{color:var(--bad)}.lv-ac.wait button{color:var(--dim)}
 .lv-attrow{padding:8px 0;border-top:1px solid var(--line);gap:8px}
 .lv-attrow .grow{min-width:0;overflow-wrap:anywhere}
+
+/* สีสถานะเช็คชื่อ: มา=เขียว สาย=ส้ม ลา=ฟ้า ขาด=แดง */
+.lv-ac.st-ok button{color:#1d7d5a}.lv-ac.st-late button{color:#d97706}.lv-ac.st-leave button{color:#2563eb}.lv-ac.st-abs button{color:#d62839}.lv-ac.st-cov button{color:#1d7d5a}
+[data-theme=dark] .lv-ac.st-ok button,[data-theme=dark] .lv-ac.st-cov button{color:#82d6b0}[data-theme=dark] .lv-ac.st-late button{color:#fbbf24}[data-theme=dark] .lv-ac.st-leave button{color:#7cb6ff}[data-theme=dark] .lv-ac.st-abs button{color:#f28ea4}
+
+/* เฉลย: คำตอบของนักเรียนเทียบกับเฉลย */
+.lv-yours{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin:12px 0 4px;max-width:100%}
+.lv-yours>div{background:rgba(255,255,255,.18);border-radius:16px;padding:8px 16px;min-width:120px;max-width:100%;text-align:center;overflow-wrap:anywhere}
+.lv-yours span{display:block;font-size:13px;opacity:.85}.lv-yours b{font-size:clamp(18px,5vw,24px);font-weight:700}
+.lv-yours .ok{background:rgba(255,255,255,.3)}

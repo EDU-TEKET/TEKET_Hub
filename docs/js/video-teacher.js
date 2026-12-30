@@ -3,7 +3,7 @@ const VideoTeacher = (() => {
   let view = 'list', lessonId = '', roomFilter = '', turn = 0, previewAt = 0;
 
   const LETTERS = 'กขคง';
-  const TYPE = { mc: 'เลือกตอบ', tf: 'ถูก / ผิด', short: 'ตอบสั้น' };
+  const TYPE = { mc: 'เลือกตอบ', tf: 'ถูก / ผิด', short: 'ตอบสั้น', num: 'ตัวเลข' };
   const STATE = { draft: ['', 'ฉบับร่าง'], open: ['ok', 'เปิดอยู่'], closed: ['warn', 'ปิดรับ'] };
   const mmss = sec => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
   // "1:15" หรือ "75" -> วินาที, รูปแบบอื่น = null
@@ -159,8 +159,8 @@ const VideoTeacher = (() => {
   }
 
   /* ---------------- คำถาม ---------------- */
-  const answerText = q => q.type === 'mc' ? q.options[q.accepted] : q.type === 'tf' ? (q.accepted ? 'ถูก' : 'ผิด') : q.accepted.join(' / ');
-  const whenText = q => q.kind === 'golden' ? `นาทีทอง ${mmss(q.golden_from)}–${mmss(q.golden_to)} · ตอบใน ${q.golden_secs} วิ` : `นาที ${mmss(q.at_second)}`;
+  const answerText = q => q.type === 'mc' ? q.options[q.accepted] : q.type === 'tf' ? (q.accepted ? 'ถูก' : 'ผิด') : q.type === 'num' ? `${q.accepted.value}${q.accepted.tol > 0 ? ' (± ' + q.accepted.tol + ')' : ''}` : q.accepted.join(' / ');
+  const whenText = q => q.kind === 'golden' ? `นาทีทอง ${mmss(q.golden_from)}–${mmss(q.golden_to)} · ตอบใน ${q.golden_secs} วิ` : `นาที ${mmss(q.at_second)} · ตอบภายใน ${mmss(q.answer_secs || 90)}`;
 
   function head(l, extra = '') {
     return `<div class="row no-print vt-head"><button class="btn sm" id="vt-back">‹ บทเรียนทั้งหมด</button>
@@ -209,6 +209,8 @@ const VideoTeacher = (() => {
     });
   }
 
+  const parseNum = s => { const t = String(s ?? '').trim().replace(/[๐-๙]/g, c => String(c.charCodeAt(0) - 0xE50)); return /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d{1,3})?$/.test(t) ? Number(t) : null; };
+
   function questionForm(ctx, lesson, q, kind, at) {
     const gold = kind === 'golden';
     const v = q || { type: 'mc', options: [], accepted: null, points: 1, at_second: at };
@@ -223,12 +225,16 @@ const VideoTeacher = (() => {
         : ctx.field('เด้งที่เวลา (นาที:วินาที)', 'at_second', mmss(v.at_second), 'required')}
       <div><label class="f">ชนิด</label><select name="type">${Object.entries(TYPE).map(([k, t]) => opt(k, t, v.type)).join('')}</select></div>
       ${ctx.field('คะแนน', 'points', v.points, 'type="number" min="1" max="100" required')}
+      ${gold ? '' : `<div class="full"><label class="f">เวลาตอบข้อนี้ (ตอบได้ครั้งเดียว หมดเวลา = ผิด)</label><div class="qsecs"><input name="ans_min" type="number" min="0" max="10" value="${Math.floor((q?.answer_secs || 90) / 60)}" aria-label="นาที"> นาที <input name="ans_sec" type="number" min="0" max="59" value="${(q?.answer_secs || 90) % 60}" aria-label="วินาที"> วินาที <span class="small dim">(ตั้งต้น 1 นาที 30 วินาที · ตั้งได้ 10 วินาที ถึง 10 นาที)</span></div></div>`}
       <div class="full"><label class="f">คำถาม</label><textarea name="text" rows="3" maxlength="1000" required>${esc(v.text || '')}</textarea></div>
       <div class="full stack" data-for="mc">${[0, 1, 2, 3, 4, 5].filter(i => i < Math.max(4, v.options?.length || 0)).map(i =>
         `<input name="opt${i}" value="${esc(v.type === 'mc' ? v.options[i] ?? '' : '')}" placeholder="ตัวเลือก ${LETTERS[i] || i + 1}" aria-label="ตัวเลือก ${i + 1}" maxlength="300">`).join('')}
         <div><label class="f">ข้อที่ถูก</label><select name="correct"><option value="">เลือกข้อที่ถูก</option>${[0, 1, 2, 3].map(i => opt(i, LETTERS[i], v.type === 'mc' ? v.accepted : '')).join('')}</select></div></div>
       <div class="full" data-for="tf"><label class="f">เฉลย</label><select name="tf">${opt('', 'เลือกเฉลย', v.type === 'tf' ? v.accepted : '')}${opt('true', 'ถูก', v.type === 'tf' ? v.accepted : '')}${opt('false', 'ผิด', v.type === 'tf' ? v.accepted : '')}</select></div>
       <div class="full" data-for="short"><label class="f">คำตอบที่ยอมรับ (บรรทัดละ 1 แบบ ไม่สนตัวพิมพ์ใหญ่เล็ก)</label><textarea name="accepted" rows="3">${esc(v.type === 'short' ? v.accepted.join('\n') : '')}</textarea></div>
+      <div class="full stack" data-for="num"><div><label class="f">ค่าตัวเลขที่ถูก</label><input name="nval" inputmode="decimal" placeholder="เช่น 9.8" value="${v.type === 'num' ? esc(v.accepted.value) : ''}"></div>
+        <div><label class="f">ยอมให้คลาดเคลื่อนได้ ± (0 = ต้องตรงเป๊ะ)</label><input name="ntol" inputmode="decimal" value="${v.type === 'num' ? esc(v.accepted.tol) : '0'}"></div>
+        <div class="small dim">นักเรียนพิมพ์ตัวเลขได้ทั้งเลขไทยและอารบิก ใช้จุดเป็นทศนิยม และพิมพ์แบบ 3e8 ได้</div></div>
       ${gold ? '' : `<div class="full"><label class="f">คำอธิบายหลังตอบ (ไม่บังคับ)</label><textarea name="explanation" rows="2" maxlength="1000">${esc(v.explanation || '')}</textarea></div>`}`,
       async f => {
         const p = { id: q?.id || '', lesson_id: lesson.id, kind, type: f.type, text: f.text, points: Number(f.points), explanation: f.explanation || '' };
@@ -236,6 +242,8 @@ const VideoTeacher = (() => {
           p.golden_from = toSec(f.golden_from); p.golden_to = toSec(f.golden_to); p.golden_secs = Number(f.golden_secs);
           if (p.golden_from === null || p.golden_to === null) return toast('เวลาใช้รูปแบบ นาที:วินาที', 'bad'), false;
         } else {
+          p.answer_secs = Number(f.ans_min || 0) * 60 + Number(f.ans_sec || 0);
+          if (!(p.answer_secs >= 10 && p.answer_secs <= 600)) return toast('เวลาตอบต้องอยู่ระหว่าง 10 วินาที ถึง 10 นาที', 'bad'), false;
           p.at_second = toSec(f.at_second);
           if (p.at_second === null) return toast('เวลาใช้รูปแบบ นาที:วินาที', 'bad'), false;
         }
@@ -247,6 +255,11 @@ const VideoTeacher = (() => {
         } else if (f.type === 'tf') {
           if (!f.tf) return toast('เลือกเฉลย', 'bad'), false;
           p.accepted = f.tf === 'true';
+        } else if (f.type === 'num') {
+          const val = parseNum(f.nval), tol = parseNum(f.ntol || '0');
+          if (val === null) return toast('ใส่ค่าตัวเลขที่ถูก', 'bad'), false;
+          if (tol === null || tol < 0) return toast('ความคลาดเคลื่อนต้องเป็นตัวเลขตั้งแต่ 0 ขึ้นไป', 'bad'), false;
+          p.accepted = { value: val, tol };
         } else {
           p.accepted = f.accepted.split('\n').map(s => s.trim()).filter(Boolean);
         }

@@ -45,6 +45,7 @@ const VideoStudent = (() => {
     const api = {
       load: () => call('video_load', base),
       heartbeat: (pos, state) => call('video_beat', { ...base, p_pos: Math.round((Number(pos) || 0) * 100) / 100, p_state: state }),
+      open: (question) => call('video_qopen', { ...base, p_question: question }),
       answer: (question, value) => call('video_answer', { ...base, p_question: question, p_answer: String(value) }),
       goldenAnswer: (question, value) => call('video_golden_answer', { ...base, p_question: question, p_answer: String(value) })
     };

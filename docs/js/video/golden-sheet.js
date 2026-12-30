@@ -183,13 +183,18 @@ export function createGoldenUi({ root, h, api, session, clock = () => performanc
         answers.append(b);
       }
     } else {
-      const inp = h('input', { attrs: { type: 'text', autocomplete: 'off', placeholder: 'พิมพ์คำตอบ', 'aria-label': 'คำตอบ', maxlength: '200' } });
+      const inp = h('input', { attrs: { type: 'text', autocomplete: 'off', placeholder: q.type === 'num' ? 'พิมพ์ตัวเลข' : 'พิมพ์คำตอบ', 'aria-label': 'คำตอบ', maxlength: '200', ...(q.type === 'num' ? { inputmode: 'decimal' } : {}) } });
       const send = h('button', { class: 'btn primary', attrs: { type: 'submit' } }, h('span', { text: 'ส่งคำตอบ' }));
       const f = h('form', { class: 'short-form' }, inp, send);
       f.addEventListener('submit', (ev) => {
         ev.preventDefault();
         if (!inp.value.trim()) {
           if (els) els.hint = 'พิมพ์คำตอบก่อนส่ง';
+          render();
+          return;
+        }
+        if (q.type === 'num' && !/^[+\-−]?(\d+\.?\d*|\.\d+)([eE][+-]?\d{1,3})?$/.test(inp.value.trim().replace(/[๐-๙]/g, c => String(c.charCodeAt(0) - 0xE50)))) {
+          if (els) els.hint = 'พิมพ์เป็นตัวเลข ใช้จุดเป็นทศนิยม (เช่น 9.8)';
           render();
           return;
         }

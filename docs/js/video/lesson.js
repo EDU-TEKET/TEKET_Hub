@@ -12,7 +12,8 @@ const SAVING = 'กำลังบันทึกเวลาที่ดู…'
 const behindMsg = (sec) => `ระบบบันทึกเวลาที่ดูได้ถึง ${fmtTime(sec)} กดเล่นเพื่อดูต่อจากตรงนั้น`;
 // ข้อผิดพลาดที่ทำให้อยู่หน้านี้ต่อไม่ได้
 const STOP = new Set(['expired', 'closed', 'gone']);
-const TYPE_LABEL = { mc: 'เลือกตอบ', tf: 'ถูก / ผิด', short: 'ตอบสั้น' };
+const NUM_RE = /^[+\-−]?(\d+\.?\d*|\.\d+)([eE][+-]?\d{1,3})?$/;
+const TYPE_LABEL = { mc: 'เลือกตอบ', tf: 'ถูก / ผิด', short: 'ตอบสั้น', num: 'ตัวเลข' };
 
 const PLAY = '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>';
 const PAUSE = '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1.5" fill="currentColor"/><rect x="13.5" y="5" width="4" height="14" rx="1.5" fill="currentColor"/></svg>';
@@ -43,13 +44,41 @@ const button = (cls, label, onClick) => h('button', { class: cls, text: label, a
  *           loadSent: number, onBack: Function, onStop: (err) => void }} o
  * @returns {() => void} เก็บกวาด (หยุดตัวจับเวลาและเครื่องเล่น)
  */
+const FS_ON = '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const FS_OFF = '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
 export function mount(root, { api, createSource, data, loadSent, onBack, onStop }) {
   let teardown = () => {};
   let destroyed = false;
 
+  // เต็มจอ: ใช้ Fullscreen API ถ้ามี (คอม/แอนดรอยด์) และใช้ชั้นเต็มจอของหน้าเองเสมอ (ใช้ได้บน iPhone ที่ไม่มี API)
+  const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+  function setFull(on) {
+    root.classList.toggle('is-full', on);
+    document.body.classList.toggle('vq-fs', on);
+    root.querySelectorAll('.vq-fs-btn').forEach((b) => {
+      b.innerHTML = on ? FS_OFF : FS_ON;
+      b.setAttribute('aria-label', on ? 'ออกจากเต็มจอ' : 'เต็มจอ');
+      b.setAttribute('aria-pressed', String(on));
+    });
+    window.dispatchEvent(new Event('resize'));
+    if (on) {
+      const req = root.requestFullscreen || root.webkitRequestFullscreen;
+      try { const r = req && req.call(root); if (r && r.catch) r.catch(() => {}); } catch { /* ใช้ชั้นเต็มจอของหน้าแทน */ }
+      try { const o = screen.orientation; if (o && o.lock) o.lock('landscape').catch(() => {}); } catch { /* ไม่รองรับ */ }
+    } else {
+      try { if (fsEl()) (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch { /* ออกไปแล้ว */ }
+      try { screen.orientation && screen.orientation.unlock && screen.orientation.unlock(); } catch { /* ไม่รองรับ */ }
+    }
+  }
+  const onFsChange = () => { if (!fsEl() && root.classList.contains('is-full')) setFull(false); };
+  document.addEventListener('fullscreenchange', onFsChange);
+  document.addEventListener('webkitfullscreenchange', onFsChange);
+
   function show(...nodes) {
     teardown();
     teardown = () => {};
+    if (root.classList.contains('is-full')) setFull(false);
     root.replaceChildren(...nodes);
     window.scrollTo(0, 0);
   }
@@ -143,6 +172,8 @@ export function mount(root, { api, createSource, data, loadSent, onBack, onStop 
     const videoEl = h('div', { class: 'video-el' });
     const playBtn = h('button', { class: 'round vq-play', attrs: { type: 'button', 'aria-label': 'เล่น' } });
     const timeEl = h('span', { class: 'small vq-time' });
+    const fsBtn = h('button', { class: 'round vq-fs-btn', attrs: { type: 'button', 'aria-label': 'เต็มจอ', 'aria-pressed': 'false' }, on: { click: () => setFull(!root.classList.contains('is-full')) } });
+    fsBtn.innerHTML = FS_ON;
     const watched = h('div', { class: 'vq-watched' });
     const head = h('div', { class: 'vq-head' });
     const makeMarks = () => qs.map((q, i) => {
@@ -168,7 +199,7 @@ export function mount(root, { api, createSource, data, loadSent, onBack, onStop 
       h('div', { class: 'stack' },
         h('div', { class: 'card vq-player' },
           h('div', { class: 'vq-video' }, videoEl),
-          h('div', { class: 'vq-controls' }, playBtn, h('div', { class: 'vq-barwrap' }, track), timeEl),
+          h('div', { class: 'vq-controls' }, playBtn, h('div', { class: 'vq-barwrap' }, track), timeEl, fsBtn),
           note),
         vidErr),
       h('div', { class: 'stack' },
@@ -251,7 +282,7 @@ export function mount(root, { api, createSource, data, loadSent, onBack, onStop 
 
     function refreshFrom(d, at, sent) {
       for (const a of d.answered ?? []) results.set(a.question_id, a);
-      const sig = (list) => JSON.stringify(list.map((q) => [q.id, q.at_second, q.type, q.text, q.options ?? null, q.points]));
+      const sig = (list) => JSON.stringify(list.map((q) => [q.id, q.at_second, q.type, q.text, q.options ?? null, q.points, q.secs ?? null]));
       const next = [...(d.questions ?? [])].sort((a, b) => a.at_second - b.at_second);
       if (sig(next) !== sig(qs)) {
         qs = next;
@@ -278,6 +309,7 @@ export function mount(root, { api, createSource, data, loadSent, onBack, onStop 
         const sent = gold.now();
         const d = await api.load();
         if (!alive) return;
+        if (d.retake) { showRetake(); return; }
         refreshFrom(d, at, sent);
         if (gold.blocking()) return;
         if (d.progress.status === 'done') { if (!wasDone) finish(); return; }
@@ -305,6 +337,7 @@ export function mount(root, { api, createSource, data, loadSent, onBack, onStop 
       try {
         const r = await api.heartbeat(at, st);
         if (!alive) return;
+        if (r.status === 'retake') { showRetake(); return; }
         status = r.status;
         hbFails = 0;
         if (note.textContent === NET_MSG || keepNote === HB_PAUSE_MSG) setNote(IDLE_NOTE);
@@ -357,42 +390,68 @@ export function mount(root, { api, createSource, data, loadSent, onBack, onStop 
         });
     }
 
-    // --- แผ่นคำถาม (ตอบให้จบก่อนจึงเล่นต่อได้)
+    // ตอบถูกไม่ถึง 50%: ต้องดูใหม่ตั้งแต่ต้น (ฐานข้อมูลเริ่มรอบใหม่ให้แล้ว กรอข้ามไม่ได้)
+    function showRetake() {
+      const go = button('btn primary', 'เริ่มดูใหม่ตั้งแต่ต้น', async () => {
+        go.disabled = true;
+        try {
+          const d = await api.load();
+          if (destroyed) return;
+          lesson(d, performance.now());
+        } catch (e) {
+          go.disabled = false;
+          if (STOP.has(e?.code)) stopWith(e);
+        }
+      });
+      show(h('div', { class: 'stack column vq-done' },
+        h('div', { class: 'card center stack' },
+          h('span', { class: 'badge warn', text: 'ยังไม่ผ่าน' }),
+          h('h3', { text: 'ต้องดูวิดีโอใหม่ตั้งแต่ต้น' }),
+          h('p', { text: 'เพราะตอบถูกไม่ถึง 50% ของคำถามทั้งหมด หรือไม่ตอบภายในเวลาที่กำหนด กรอหรือข้ามไม่ได้ และต้องตอบคำถามใหม่ทุกข้อ (ตอบได้ข้อละครั้ง)' }),
+          go),
+        h('div', { class: 'row vq-actions' }, button('btn', 'กลับหน้ากิจกรรม', onBack))));
+    }
+
+    // --- แผ่นคำถาม (ตอบให้จบก่อนจึงเล่นต่อได้ ตอบได้ครั้งเดียว มีเวลาจำกัด)
     function openSheet(q) {
       closeSheet();
       sheetFor = q;
       const i = qs.indexOf(q);
-      const prev = results.get(q.id);
+      const secs = Number(q.secs) || 90;
       const fb = h('p', { class: 'sheet-feedback', attrs: { role: 'status' } });
-      const tries = h('p', { class: 'small dim' });
-      const setTries = (used) => {
-        tries.textContent = used === 0 ? 'ตอบได้ 2 ครั้ง · ถูกครั้งแรกได้คะแนนเต็ม' : `ตอบไปแล้ว ${used} ครั้ง · เหลืออีก 1 ครั้ง (ถูกได้ครึ่งคะแนน)`;
-      };
-      setTries(prev ? prev.attempt : 0);
-      const answers = h('div', { class: 'answers' });
+      const tries = h('p', { class: 'small dim', text: 'ตอบได้ครั้งเดียว · ตอบผิดหรือหมดเวลา = 0 คะแนน' });
+      const clock = h('span', { class: 'badge warn sheet-clock', attrs: { role: 'timer' }, text: `เหลือ ${fmtTime(secs)}` });
+      const answers = h('div', { class: 'answers busy' });   // รอฐานข้อมูลเริ่มจับเวลาก่อน
       const after = h('div', { class: 'stack', attrs: { hidden: true } });
       let sending = false;
-      let local = prev ? prev.attempt : 0;
+      let ended = false;
+      let deadline = null;
+      let tick = null;
+      let retakeNext = false;
 
-      function showWrong(chosen, text = 'ยังไม่ถูก ลองอีกครั้ง') {
-        fb.textContent = text;
-        fb.className = 'sheet-feedback warn';
-        if (chosen) { chosen.classList.add('wrong'); chosen.disabled = true; }
-      }
+      const stopClock = () => { clearInterval(tick); tick = null; };
+      const lockInputs = () => { answers.classList.add('busy'); answers.querySelectorAll('button,input').forEach((e) => { e.disabled = true; }); };
 
-      function showFinished(r) {
+      function showFinished(r, timedOut = false) {
+        ended = true;
+        stopClock();
+        clock.hidden = true;
         answers.hidden = true;
         tries.hidden = true;
-        fb.textContent = r.correct ? `ถูกต้อง ได้ ${pts(r.points)} จาก ${pts(q.points)} คะแนน` : 'ยังไม่ถูกทั้ง 2 ครั้ง ข้อนี้ได้ 0 คะแนน';
+        if (r.status === 'retake') retakeNext = true;
+        fb.textContent = r.correct
+          ? `ถูกต้อง ได้ ${pts(r.points)} จาก ${pts(q.points)} คะแนน`
+          : (timedOut || r.timeout) ? 'หมดเวลา ข้อนี้ได้ 0 คะแนน' : 'ตอบผิด ข้อนี้ได้ 0 คะแนน (ตอบได้ครั้งเดียว)';
         fb.className = `sheet-feedback ${r.correct ? 'good' : 'bad'}`;
         const cont = button('btn primary', 'ดูต่อ', () => {
           closeSheet();
+          if (retakeNext) { showRetake(); return; }
           if (srcState === 'ended') checkEnd();
           else if (source) source.play();
         });
         after.replaceChildren(...[
-          !r.correct && r.reveal != null ? h('p', { class: 'item' }, 'คำตอบที่ถูก: ', h('strong', { text: r.reveal })) : null,
-          r.explanation ? h('p', { class: 'item', text: r.explanation }) : null,
+          r.correct && r.explanation ? h('p', { class: 'item', text: r.explanation }) : null,
+          retakeNext ? h('p', { class: 'item warn', text: (timedOut || r.timeout) ? 'ไม่ตอบทันเวลา ต้องดูวิดีโอใหม่ตั้งแต่ต้น' : 'ตอบครบแล้ว แต่ถูกไม่ถึง 50% ต้องดูใหม่ตั้งแต่ต้น' }) : null,
           cont,
         ].filter(Boolean));
         after.hidden = false;
@@ -401,8 +460,8 @@ export function mount(root, { api, createSource, data, loadSent, onBack, onStop 
         paint();
       }
 
-      // คำตอบส่งไปแล้วแต่ไม่ได้ผลกลับมา: ถามฐานข้อมูลก่อน ห้ามส่งซ้ำเอง (จะเสียสิทธิ์ 2 ครั้ง)
-      async function reconcile(chosen, checks = 0) {
+      // คำตอบส่งไปแล้วแต่ไม่ได้ผลกลับมา (หรือหมดเวลา): ถามฐานข้อมูลก่อน ห้ามส่งซ้ำเอง
+      async function reconcile(timedOut = false, checks = 0) {
         fb.textContent = 'กำลังตรวจสอบคำตอบกับระบบ…';
         fb.className = 'sheet-feedback';
         let d;
@@ -420,31 +479,61 @@ export function mount(root, { api, createSource, data, loadSent, onBack, onStop 
           fb.className = 'sheet-feedback warn';
           const again = button('btn primary', 'ตรวจสอบอีกครั้ง', async () => {
             again.disabled = true;
-            await reconcile(chosen);
+            await reconcile(timedOut);
           });
           after.replaceChildren(again);
           after.hidden = false;
           return;
         }
         if (!alive) return;
+        if (d.retake) { showRetake(); return; }
         refreshFrom(d, source ? source.pos() : q.at_second, sent);
         if (!sheet || sheetFor !== q) return;
-        const rc = reconcileAnswer(d.answered, q.id, local);
-        if (recheck(rc, checks + 1)) { await reconcile(chosen, checks + 1); return; }
+        const rc = reconcileAnswer(d.answered, q.id, 0);
+        if (rc.kind === 'finished') { showFinished(rc.result, timedOut); return; }
+        if (timedOut) {   // เวลาหมดแล้วแต่ฐานข้อมูลยังไม่นับ (ช่วงผ่อนผัน 3 วินาที): ถามซ้ำ
+          if (checks < 4) { await reconcile(true, checks + 1); return; }
+        }
         after.hidden = true;
         after.replaceChildren();
-        if (rc.kind === 'finished') { local = rc.attempt; showFinished(rc.result); return; }
+        if (recheck(rc, checks + 1)) { await reconcile(false, checks + 1); return; }
         answers.hidden = false;
-        if (rc.kind === 'retry' && rc.recorded) showWrong(chosen);
-        else showWrong(null, 'คำตอบยังไม่ถึงระบบ ตอบใหม่ได้');
-        local = rc.attempt;
-        setTries(rc.attempt);
-        paintList();
-        paint();
+        fb.textContent = 'คำตอบยังไม่ถึงระบบ ตอบใหม่ได้';
+        fb.className = 'sheet-feedback warn';
+        answers.classList.remove('busy');
+        answers.querySelectorAll('button,input').forEach((e) => { e.disabled = false; });
+      }
+
+      function paintClock() {
+        const s = Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
+        clock.textContent = `เหลือ ${fmtTime(s)}`;
+        clock.classList.toggle('danger', s <= 10);
+        if (s <= 0 && !ended) timeUp();
+      }
+      function startClock(left) {
+        deadline = performance.now() + Math.max(0, Number(left) || 0) * 1000;
+        stopClock();
+        tick = setInterval(() => {
+          if (!alive || sheetFor !== q || ended) { stopClock(); return; }
+          paintClock();
+        }, 250);
+        paintClock();
+      }
+      // หมดเวลา: ฐานข้อมูลนับผิดให้เองหลังช่วงผ่อนผันเน็ตไม่กี่วินาที แล้วหน้านี้ถามผลกลับมา
+      async function timeUp() {
+        stopClock();
+        ended = true;
+        lockInputs();
+        fb.textContent = 'หมดเวลาแล้ว กำลังบันทึก…';
+        fb.className = 'sheet-feedback warn';
+        await new Promise((r) => setTimeout(r, 3500));
+        if (!alive || sheetFor !== q) return;
+        if (sending) return;
+        await reconcile(true);
       }
 
       async function submit(value, chosen) {
-        if (sending) return;
+        if (sending || ended) return;
         sending = true;
         answers.classList.add('busy');
         fb.textContent = 'กำลังตรวจคำตอบ…';
@@ -456,7 +545,7 @@ export function mount(root, { api, createSource, data, loadSent, onBack, onStop 
           } catch (e) {
             if (!alive) return;
             if (STOP.has(e?.code)) { stopWith(e); return; }
-            if (e?.code !== 'bad') { await reconcile(chosen); return; }
+            if (e?.code !== 'bad') { await reconcile(); return; }
             // ฐานข้อมูลอาจยังไม่เห็นว่าดูถึงวินาทีนี้: แจ้งตำแหน่งแล้วลองอีกครั้งเดียว
             await beatNow('playing');
             if (!alive) return;
@@ -465,20 +554,18 @@ export function mount(root, { api, createSource, data, loadSent, onBack, onStop 
             } catch (e2) {
               if (!alive) return;
               if (STOP.has(e2?.code)) { stopWith(e2); return; }
-              await reconcile(chosen);
+              await reconcile();
               return;
             }
           }
           if (!alive) return;
           results.set(q.id, { question_id: q.id, correct: r.correct, attempt: r.attempt, points: r.points, reveal: r.reveal });
-          if (r.status) status = r.status;
           flow.answered(q.id, r);
-          local = r.attempt;
-          if (r.finished) showFinished(r);
-          else { showWrong(chosen); setTries(r.attempt); }
+          if (r.status && r.status !== 'retake') status = r.status;
+          showFinished(r);
         } finally {
           sending = false;
-          answers.classList.remove('busy');
+          if (!ended) answers.classList.remove('busy');
         }
       }
 
@@ -493,7 +580,7 @@ export function mount(root, { api, createSource, data, loadSent, onBack, onStop 
           answers.append(b);
         }
       } else {
-        const inp = h('input', { attrs: { type: 'text', autocomplete: 'off', placeholder: 'พิมพ์คำตอบ', 'aria-label': 'คำตอบ', maxlength: '200' } });
+        const inp = h('input', { attrs: { type: 'text', autocomplete: 'off', placeholder: q.type === 'num' ? 'พิมพ์ตัวเลข' : 'พิมพ์คำตอบ', 'aria-label': 'คำตอบ', maxlength: '200', ...(q.type === 'num' ? { inputmode: 'decimal' } : {}) } });
         const form = h('form', { class: 'short-form' }, inp, h('button', { class: 'btn primary', text: 'ส่งคำตอบ', attrs: { type: 'submit' } }));
         form.addEventListener('submit', async (ev) => {
           ev.preventDefault();
@@ -502,8 +589,12 @@ export function mount(root, { api, createSource, data, loadSent, onBack, onStop 
             fb.className = 'sheet-feedback warn';
             return;
           }
+          if (q.type === 'num' && !NUM_RE.test(inp.value.trim().replace(/[๐-๙]/g, c => String(c.charCodeAt(0) - 0xE50)))) {
+            fb.textContent = 'พิมพ์เป็นตัวเลข ใช้จุดเป็นทศนิยม (เช่น 9.8)';
+            fb.className = 'sheet-feedback warn';
+            return;
+          }
           await submit(inp.value, null);
-          if (alive && !flow.isDone(q.id)) { inp.value = ''; inp.focus(); }
         });
         answers.append(form);
       }
@@ -513,12 +604,34 @@ export function mount(root, { api, createSource, data, loadSent, onBack, onStop 
           h('div', { class: 'row between' },
             h('span', { class: 'badge', text: `คำถามที่ ${i + 1} จาก ${qs.length}` }),
             h('span', { class: 'small dim', text: `นาที ${fmtTime(q.at_second)} · ${pts(q.points)} คะแนน` })),
+          h('div', { class: 'row between' }, tries, clock),
           h('h3', { class: 'sheet-q', text: q.text }),
-          tries, answers, fb, after));
+          answers, fb, after));
       root.append(sheet);
       document.body.classList.add('sheet-open');
       if (gold.blocking()) sheet.setAttribute('inert', '');
       else sheet.querySelector('.sheet').focus({ preventScroll: true });
+
+      // ฐานข้อมูลเริ่มจับเวลา (เปิดซ้ำ / โหลดหน้าใหม่ เวลาไม่เริ่มนับใหม่)
+      const begin = async (tries0 = 0) => {
+        try {
+          const o = await api.open(q.id);
+          if (!alive || sheetFor !== q) return;
+          if (o.answered) { await reconcile(); return; }
+          answers.classList.remove('busy');
+          startClock(o.secs_left);
+        } catch (e) {
+          if (!alive || sheetFor !== q) return;
+          if (STOP.has(e?.code)) { stopWith(e); return; }
+          if (tries0 < 2) { setTimeout(() => begin(tries0 + 1), 1500); return; }
+          fb.textContent = 'เชื่อมต่อไม่ได้ เปิดข้อคำถามไม่สำเร็จ';
+          fb.className = 'sheet-feedback warn';
+          const again = button('btn primary', 'ลองอีกครั้ง', () => { again.remove(); fb.textContent = ''; begin(); });
+          after.replaceChildren(again);
+          after.hidden = false;
+        }
+      };
+      begin();
     }
 
     function closeSheet() {
@@ -640,6 +753,9 @@ export function mount(root, { api, createSource, data, loadSent, onBack, onStop 
     destroyed = true;
     teardown();
     teardown = () => {};
-    document.body.classList.remove('sheet-open');
+    if (root.classList.contains('is-full')) setFull(false);
+    document.removeEventListener('fullscreenchange', onFsChange);
+    document.removeEventListener('webkitfullscreenchange', onFsChange);
+    document.body.classList.remove('sheet-open', 'vq-fs');
   };
 }

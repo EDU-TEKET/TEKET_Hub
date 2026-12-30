@@ -206,13 +206,12 @@ const Teacher = (() => {
         <textarea id="roster" rows="4" placeholder="66101-1100100999001-1-ม.6-1-นาย-สมชาย-รักเรียน-ชาย-https://drive.google.com/file/d/…/view"></textarea>
         <div class="row">${db.subjects.map(s => `<label class="check"><input type="checkbox" class="imp" value="${esc(s.id)}" checked> เข้าวิชา ${esc(s.code)}</label>`).join('')}
           <button class="btn primary" id="import">นำเข้า</button><button class="btn" id="one">เพิ่มทีละคน</button></div></div>
-      <div class="row">
-        <select id="room" style="width:auto"><option value="">ทุกห้อง (${db.students.length} คน)</option>${rooms(db.students).map(r => `<option ${r === room ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select>
-        <input id="find" placeholder="ค้นหารหัสหรือชื่อ" style="max-width:260px">
-      </div>
-      ${db.subjects.length ? `<div class="card row small"><b>ทั้ง ${inRoom.length} คนที่แสดงตามห้อง:</b>
-        <select id="bulk-sub" style="width:auto;max-width:100%">${subjectOptions(subjectId)}</select>
-        <button class="btn sm" id="bulk-on">เพิ่มเข้าวิชา</button><button class="btn sm" id="bulk-off">เอาออกจากวิชา</button></div>` : ''}
+      <div class="card stack stu-filter">
+        <div class="row"><select id="room" style="width:auto;max-width:100%"><option value="">ทุกห้อง (${db.students.length} คน)</option>${rooms(db.students).map(r => `<option ${r === room ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select>
+          <input id="find" placeholder="ค้นหารหัสหรือชื่อ" style="flex:1;min-width:180px"></div>
+        ${db.subjects.length ? `<div class="row small stu-bulk"><b>ทั้ง ${inRoom.length} คนที่แสดงตามห้อง:</b>
+          <select id="bulk-sub" style="width:auto;max-width:100%">${subjectOptions(subjectId)}</select>
+          <button class="btn sm" id="bulk-on">เพิ่มเข้าวิชา</button><button class="btn sm" id="bulk-off">เอาออกจากวิชา</button></div>` : ''}</div>
       <div class="wrap"><table><thead><tr><th>ห้อง</th><th class="num">เลขที่</th><th>รหัส</th><th>ชื่อ</th><th>วิชา</th><th></th></tr></thead>
         <tbody id="rows"></tbody></table></div></div>`;
     const sets = db.subjects.map(s => [s, enrolled(s.id)]);
@@ -220,10 +219,11 @@ const Teacher = (() => {
       const q = $('#find').value.trim().toLowerCase();
       const list = inRoom.filter(s => !q || `${s.sid} ${fullName(s)} ${s.nickname}`.toLowerCase().includes(q));
       $('#rows').innerHTML = list.slice(0, 300).map(s => `<tr><td>${esc(roomOf(s))}</td><td class="num">${esc(s.no ?? '')}</td><td>${esc(s.sid)}</td>
-        <td>${esc(fullName(s))} <span class="dim">${esc(s.nickname)}</span>${s.photo ? ' <span class="badge">รูป</span>' : ''}</td>
+        <td><div class="row" style="flex-wrap:nowrap;gap:10px"><span class="sav">${s.photo ? `<img src="${esc(s.photo)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-ch="${esc((s.nickname || s.first_name || '?').trim().charAt(0))}">` : esc((s.nickname || s.first_name || '?').trim().charAt(0))}</span><span>${esc(fullName(s))} <span class="dim">${esc(s.nickname)}</span></span></div></td>
         <td>${sets.filter(x => x[1].has(s.sid)).map(x => `<span class="badge">${esc(x[0].code)}</span>`).join(' ')}</td>
         <td><button class="btn sm" data-edit="${esc(s.sid)}">แก้</button> <button class="btn sm red" data-del="${esc(s.sid)}">ลบ</button></td></tr>`).join('')
         || '<tr><td colspan="6" class="empty">ไม่พบนักเรียน</td></tr>';
+      $$('#rows .sav img').forEach(i => { i.onerror = () => i.replaceWith(document.createTextNode(i.dataset.ch || '?')); });
       if (list.length > 300) $('#rows').innerHTML += `<tr><td colspan="6" class="dim center">แสดง 300 จาก ${list.length} คน ใช้ช่องค้นหาหรือเลือกห้อง</td></tr>`;
     };
     drawRows();
@@ -320,11 +320,60 @@ const Teacher = (() => {
       <div class="full small dim"><b>ใส่ลิงก์โฟลเดอร์ Drive ไว้ครั้งเดียว</b> แล้วลากไฟล์ไปวางในโฟลเดอร์นั้นใน Drive ของคุณได้เลย นักเรียนเปิดลิงก์จะเห็นไฟล์ใหม่ทันที ไม่ต้องมาแก้ที่นี่อีก<br>ต้องตั้งแชร์โฟลเดอร์เป็น "ทุกคนที่มีลิงก์ → ผู้ดู" นักเรียนที่ลงวิชานี้จะเห็นในหน้าคะแนน</div>`,
       values => Api.rpc('teacher_save_doc', { p: { ...values, id: v.id || '' } }));
   }
-  function docsTab(box) {
+  /* ---- ลากไฟล์เก็บใน Google Drive ของครู (ผ่าน Apps Script ของครูเอง) ---- */
+  const DRIVE_SCRIPT = "// Physics Hub: รับไฟล์จากหน้าเว็บแล้วเก็บในโฟลเดอร์ Google Drive ของคุณ\nconst SECRET = '__SECRET__';          // รหัสลับ (ใส่ให้อัตโนมัติจากหน้าเว็บ)\nconst ROOT = 'Physics Hub เอกสาร';    // ชื่อโฟลเดอร์หลักใน Drive (สร้างให้เองถ้ายังไม่มี)\n\nfunction doPost(e) {\n  try {\n    const d = JSON.parse(e.postData.contents);\n    if (d.secret !== SECRET) return out({ ok: false, error: 'รหัสลับไม่ตรงกัน' });\n    if (!d.name || !d.data) return out({ ok: false, error: 'ไม่มีไฟล์' });\n    const it = DriveApp.getFoldersByName(ROOT);\n    const root = it.hasNext() ? it.next() : DriveApp.createFolder(ROOT);\n    let folder = root;\n    if (d.folder) {\n      const f = root.getFoldersByName(d.folder);\n      folder = f.hasNext() ? f.next() : root.createFolder(d.folder);\n    }\n    const blob = Utilities.newBlob(Utilities.base64Decode(d.data), d.mime || 'application/octet-stream', d.name);\n    const file = folder.createFile(blob);\n    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);\n    return out({ ok: true, url: file.getUrl(), name: file.getName() });\n  } catch (err) {\n    return out({ ok: false, error: String(err) });\n  }\n}\nfunction out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }\n";
+  let driveCfg;   // undefined = ยังไม่โหลด, null = ยังไม่ตั้งค่า
+  const MAX_MB = 30;
+  const randSecret = () => [...crypto.getRandomValues(new Uint8Array(24))].map(b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
+  const toBase64 = file => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => no(new Error('อ่านไฟล์ไม่ได้')); r.readAsDataURL(file); });
+  function driveSetup(after) {
+    const secret = driveCfg?.secret || randSecret();
+    const m = modal('ตั้งค่าที่เก็บไฟล์ใน Google Drive ของคุณ (ทำครั้งเดียว)', `<div class="stack">
+      <div class="small dim">เว็บส่งไฟล์ที่ลากมาวางเข้า Drive ของคุณผ่านสคริปต์เล็ก ๆ ที่คุณเป็นเจ้าของเอง ไฟล์จะอยู่ในโฟลเดอร์ "Physics Hub เอกสาร" แยกโฟลเดอร์ตามวิชา</div>
+      <ol class="small" style="padding-left:20px;display:grid;gap:6px">
+        <li>เปิด <a href="https://script.google.com/home/start" target="_blank" rel="noopener">script.google.com</a> ด้วยบัญชี Google ที่ต้องการเก็บไฟล์ → กด <b>โปรเจกต์ใหม่</b></li>
+        <li>ลบโค้ดเดิมทั้งหมด แล้ว <button class="btn sm" id="dv-copy" type="button">คัดลอกโค้ดสคริปต์</button> ไปวาง (รหัสลับใส่ให้แล้ว) กดบันทึก</li>
+        <li>กด <b>ทำให้ใช้งานได้ (Deploy) → การทำให้ใช้งานได้รายการใหม่</b> → ประเภท <b>เว็บแอป</b> → "เรียกใช้แอปในฐานะ" = <b>ฉัน</b> · "ผู้มีสิทธิ์เข้าถึง" = <b>ทุกคน</b> → Deploy → กดอนุญาตสิทธิ์</li>
+        <li>คัดลอก <b>URL ของเว็บแอป</b> (ลงท้ายด้วย /exec) มาวางช่องด้านล่าง</li></ol>
+      <div><label class="f">URL ของเว็บแอป</label><input id="dv-url" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(driveCfg?.url || '')}"></div>
+      <div class="small dim">ถ้า Google บัญชีโรงเรียนห้ามแชร์แบบ "ทุกคนที่มีลิงก์" นักเรียนจะเปิดไฟล์ไม่ได้ ให้ใช้บัญชี Google ส่วนตัวแทน</div></div>`,
+      { foot: '<button class="btn" data-close>ยกเลิก</button><button class="btn primary" id="dv-save">บันทึก</button>' });
+    $('#dv-copy', m.el).onclick = async () => { try { await navigator.clipboard.writeText(DRIVE_SCRIPT.replace('__SECRET__', secret)); toast('คัดลอกโค้ดแล้ว', 'ok'); } catch { toast('คัดลอกไม่ได้ ลองใหม่', 'bad'); } };
+    $('#dv-save', m.el).onclick = e => busy(e.target, async () => {
+      await Api.rpc('teacher_drive_set', { p_url: $('#dv-url', m.el).value.trim(), p_secret: secret });
+      driveCfg = { url: $('#dv-url', m.el).value.trim(), secret };
+      m.close(); toast('บันทึกแล้ว ลองลากไฟล์มาวางได้เลย', 'ok'); if (after) after();
+    });
+  }
+  async function uploadFiles(files, status) {
+    const sub = db.subjects.find(s => s.id === subjectId);
+    let ok = 0;
+    for (const f of files) {
+      status.textContent = `กำลังอัปโหลด ${f.name} …`;
+      try {
+        if (f.size > MAX_MB * 1024 * 1024) throw new Error(`ไฟล์ใหญ่เกิน ${MAX_MB} MB (ไฟล์ใหญ่ให้อัปโหลดใน Drive เองแล้ววางลิงก์)`);
+        const body = JSON.stringify({ secret: driveCfg.secret, name: f.name, mime: f.type, folder: `${sub?.code || ''} ${sub?.name || ''}`.trim(), data: await toBase64(f) });
+        const r = await fetch(driveCfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body });
+        const j = await r.json();
+        if (!j.ok) throw new Error(j.error || 'อัปโหลดไม่สำเร็จ');
+        await Api.rpc('teacher_save_doc', { p: { subject_id: subjectId, title: f.name.replace(/\.[^.]+$/, ''), url: j.url, note: '', visible: true } });
+        ok++;
+      } catch (e) { toast(`${f.name}: ${e.message}`, 'bad'); }
+    }
+    status.textContent = '';
+    if (ok) { toast(`อัปโหลด ${ok} ไฟล์แล้ว`, 'ok'); await reload(); }
+  }
+
+  async function docsTab(box) {
+    if (driveCfg === undefined) driveCfg = await Api.rpc('teacher_drive_get').catch(() => null);
+    return docsTabDraw(box);
+  }
+  function docsTabDraw(box) {
     const docs = (db.documents || []).filter(d => d.subject_id === subjectId);
     box.innerHTML = `<div class="stack"><div class="row">
         <select id="sub" style="width:auto;max-width:100%" aria-label="รายวิชา">${subjectOptions(subjectId)}</select>
-        <button class="btn primary" id="adoc" ${subjectId ? '' : 'disabled'}>+ เพิ่มเอกสาร</button></div>
+        <button class="btn primary" id="adoc" ${subjectId ? '' : 'disabled'}>+ เพิ่มลิงก์เอกสาร</button><button class="btn sm" id="dv-set">${driveCfg ? 'ตั้งค่า Google Drive ✓' : 'ตั้งค่า Google Drive'}</button></div>
+      <label class="dropzone" id="drop"><input type="file" id="pick" multiple hidden ${subjectId ? '' : 'disabled'}><b>ลากไฟล์มาวางที่นี่</b> หรือกดเพื่อเลือกไฟล์<div class="small dim">ไฟล์จะไปอยู่ใน Google Drive ของคุณ (ไม่เกิน ${MAX_MB} MB ต่อไฟล์) แล้วนักเรียนเห็นในวิชานี้</div><div class="small" id="drop-st"></div></label>
       <div class="grid">${docs.map(d => `<div class="card stack" ${d.visible === false ? 'style="opacity:.7"' : ''}><div class="row between"><h3>${/drive\.google\.com\/drive\/(u\/\d+\/)?folders\//.test(d.url) ? '📁 ' : ''}${esc(d.title)}</h3><span class="badge ${d.visible === false ? 'warn' : 'ok'}">${d.visible === false ? 'ซ่อนอยู่' : 'นักเรียนเห็น'}</span></div>
         <a class="small" href="${esc(d.url)}" target="_blank" rel="noopener noreferrer" style="word-break:break-all">${esc(d.url)}</a>
         ${d.note ? `<div class="small dim">${esc(d.note)}</div>` : ''}
@@ -337,6 +386,18 @@ const Teacher = (() => {
     }));
     $('#sub', box).onchange = e => { subjectId = e.target.value; draw(); };
     $('#adoc', box).onclick = () => docForm(null);
+    $('#dv-set', box).onclick = () => driveSetup(() => docsTabDraw(box));
+    const drop = $('#drop', box), st = $('#drop-st', box);
+    const take = files => {
+      files = [...files];
+      if (!files.length) return;
+      if (!driveCfg) return driveSetup(() => take(files));
+      uploadFiles(files, st);
+    };
+    ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+    drop.addEventListener('drop', e => take(e.dataTransfer.files));
+    $('#pick', box).onchange = e => { take(e.target.files); e.target.value = ''; };
     $$('[data-edit]', box).forEach(b => b.onclick = () => docForm(docs.find(x => x.id === b.dataset.edit)));
     $$('[data-del]', box).forEach(b => b.onclick = () => remove('doc', b.dataset.del, 'ลบเอกสารนี้ นักเรียนจะไม่เห็นอีก'));
   }

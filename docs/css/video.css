@@ -90,3 +90,20 @@ input[type=datetime-local]{appearance:none;-webkit-appearance:none}
   .vt-head h3{order:1;flex-basis:100%}
 }
 @media(prefers-reduced-motion:reduce){.vq .gold-fill,.fake-orb{transition:none}}
+
+/* ปุ่มเต็มจอ + โหมดเต็มจอ (ใช้ได้ทั้งมือถือและคอม) */
+.vq-fs-btn{flex:none}
+body.vq-fs{overflow:hidden}
+.vq.is-full{position:fixed;inset:0;z-index:40;max-width:none;margin:0;padding:0;background:#05080f;display:flex;flex-direction:column}
+.vq.is-full .vq-grid{display:flex;flex:1;min-height:0;grid-template-columns:none;gap:0;align-items:stretch}
+.vq.is-full .vq-grid>.stack{flex:1;min-height:0;display:flex;flex-direction:column;gap:0}
+.vq.is-full .vq-grid>.stack:last-child{display:none}
+.vq.is-full .vq-player{flex:1;min-height:0;border-radius:0;padding:0;gap:0;background:#05080f;box-shadow:none}
+.vq.is-full .vq-video{flex:1;min-height:0;aspect-ratio:auto;border-radius:0}
+.vq.is-full .vq-controls{padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:#0d1424;color:#e8eefc}
+.vq.is-full .vq-time{color:#e8eefc}
+.vq.is-full .vq-note{display:none}
+.vq.is-full .vq-error{position:absolute;left:12px;right:12px;top:12px;z-index:2}
+.vq.is-full .vq-barwrap{min-width:60px}
+@media(max-width:640px){.vq-controls{gap:8px}}
+.vq .sheet-clock{font-variant-numeric:tabular-nums;white-space:nowrap}.vq .sheet-clock.danger{background:var(--bad);color:#fff}.vq .qsecs{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.vq .qsecs input{width:5.5em}

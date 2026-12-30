@@ -71,7 +71,7 @@ const LiveUI = (() => {
 })();
 
 const LiveStudent = (() => {
-  const { COLORS, TYPES, shape, colorName, answerText, Sound, soundBtn, bindSound } = LiveUI;
+  const { COLORS, TYPES, shape, scored, keyText, colorName, answerText, Sound, soundBtn, bindSound } = LiveUI;
   const GROUP_COLORS = ['#ef3e5c', '#2f6bff', '#e09e00', '#19b36b', '#8a4df5', '#e1691f', '#0e9db7', '#d6338a', '#5b6bd6', '#4a8a2c'];
 
   function card(l) {
@@ -107,7 +107,7 @@ const LiveStudent = (() => {
         offset = r.now - Date.now();
         if (!r.same) { data = r; version = r.v; draw(); }
       } catch (e) {
-        if (!alive || fail(e)) return;
+        if (!alive) return; if (e && !e.code) console.error("live poll:", e); if (fail(e)) return;
         if (!data) {   // เข้าไม่ได้ตั้งแต่แรก (ห้องถูกลบ หรือไม่ได้อยู่ในวิชา)
           stop();
           root.innerHTML = `<div class="card empty">${esc(e.message)}<p><button class="btn" id="lv-back">${label}</button></p></div>`;
@@ -117,7 +117,7 @@ const LiveStudent = (() => {
       }
       if (alive && data?.session.status !== 'ended') {
         clearTimeout(timer);
-        timer = setTimeout(poll, document.hidden ? 6000 : 1500);
+        const st = data?.session.state; timer = setTimeout(poll, document.hidden ? 6000 : (st === "open" || st === "waiting" ? 700 : 1500));
       }
     }
 
@@ -222,7 +222,10 @@ const LiveStudent = (() => {
 
     function revealCard(q, a) {
       const wait = '<div class="lv-chip2 soft">รอคุณครูเลือกข้อถัดไป...</div>';
-      const card = (cls, icon, title, sub) => `<div class="lv-res ${cls}"><div class="lv-resicon">${icon}</div><h2>${title}</h2>${sub ? `<div class="lv-ressub">${sub}</div>` : ''}${wait}</div>`;
+      const mine = a ? (q.type === 'scale' ? `${a.v} / ${q.max}` : answerText(q, a.v)) : '';
+      const both = a && scored(q) && q.key;
+      const extra = a ? `<div class="lv-yours"><div><span>คุณตอบ</span><b>${esc(mine)}</b></div>${both ? `<div class="${a.correct ? 'ok' : 'no'}"><span>เฉลย</span><b>${esc(keyText(q))}</b></div>` : ''}</div>` : '';
+      const card = (cls, icon, title, sub) => `<div class="lv-res ${cls}"><div class="lv-resicon">${icon}</div><h2>${title}</h2>${sub ? `<div class="lv-ressub">${sub}</div>` : ''}${extra}${wait}</div>`;
       if (!a) return card('slate', '⏰', 'หมดเวลาตอบข้อนี้', 'ข้อหน้าเตรียมตอบให้ทันนะ!');
       if (q.type === 'poll') return card('indigo', '📊', 'ขอบคุณที่ร่วมโหวต!', `+${a.points} คะแนนความร่วมมือ`);
       if (q.type === 'scale') return card('indigo', '⭐', 'ขอบคุณที่ให้คะแนนประเมิน!', `+${a.points} คะแนนความร่วมมือ`);
@@ -380,9 +383,9 @@ const LiveStudent = (() => {
       return `<div class="card stack lv-attcard"><div class="row between"><h3 class="grow">${esc(sb.name)}</h3>
           <span class="badge ${pct !== null && pct < 80 ? 'lv-onair' : 'ok'}">${pct === null ? 'ยังไม่มีคาบ' : pct + '%'}</span></div>
         <div class="small dim">${esc(sb.code)} · มาเรียน ${n} จาก ${done.length} คาบ</div>${makeupLine(mk)}
-        ${sb.sessions.map(x => `<div class="row between lv-attrow ${x.present === null ? '' : x.present || cov.has(x.id) ? 'yes' : 'no'}">
+        ${sb.sessions.map(x => `<div class="row between lv-attrow ${x.present === null ? '' : (x.present || cov.has(x.id) ? 'yes' : 'no') + ' ' + (x.present === false && cov.has(x.id) ? 'st-cov' : x.status === 'ส' ? 'st-late' : x.status === 'ลก' || x.status === 'ลป' ? 'st-leave' : x.present ? 'st-ok' : 'st-abs')}">
           <span class="grow"><b>${esc(thDate(x.date))}</b> ${esc(x.title)}<div class="small dim">${x.manual ? 'ครูเช็คชื่อให้' : `ตอบ ${x.n} จาก ${x.asked} ข้อ`}</div></span>
-          <span class="lv-st ${x.present === null || x.present || cov.has(x.id) ? 'in' : 'out'}">${x.present === null ? 'กำลังเรียน' : x.present ? '✓ มา' : cov.has(x.id) ? '✓ ชดเชยด้วยวิดีโอ' : 'ขาด'}</span></div>`).join('') || '<div class="dim small">ยังไม่มีคาบ</div>'}</div>`;
+          <span class="lv-st ${x.present === null || x.present || cov.has(x.id) ? 'in' : 'out'}">${x.present === null ? 'กำลังเรียน' : x.present ? '✓ ' + (x.status === 'ส' ? 'มา (สาย)' : 'มา') : cov.has(x.id) ? '✓ ชดเชยด้วยวิดีโอ' : (({ ลก: 'ลากิจ', ลป: 'ลาป่วย' })[x.status] || 'ขาด')}</span></div>`).join('') || '<div class="dim small">ยังไม่มีคาบ</div>'}</div>`;
     }).join('');
   }
   async function attendancePage() {
@@ -425,7 +428,7 @@ const LiveStudent = (() => {
 
     function draw() {
       const d = data, subs = d.subjects || [];
-      const list = d.sessions.filter(x => !skip.has(x.id));
+      const list = d.sessions;   // ห้องที่กดออกเอง ยังแสดงให้กดเข้าใหม่ได้ (แค่ไม่พาเข้าอัตโนมัติ)
       const quizzes = subs.map(sb => ({ sb, q: quiz?.[sb.id] })).filter(x => x.q);
       root.innerHTML = `<div class="card stack center">
           <h2>${esc(d.me?.name || '')}</h2>

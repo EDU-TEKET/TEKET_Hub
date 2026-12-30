@@ -18,7 +18,7 @@ export const HB_FAIL_PAUSE = 3;
 export function createFlow({ questions, duration, maxWatched = 0, previous = [] }) {
   let qs = [...(questions ?? [])].sort((a, b) => a.at_second - b.at_second);
   const done = new Set(
-    (previous ?? []).filter((a) => a.correct || a.attempt >= 2).map((a) => a.question_id),
+    (previous ?? []).filter((a) => a && Number(a.attempt) > 0).map((a) => a.question_id),   // ตอบได้ครั้งเดียว: ตอบแล้ว = จบข้อ (ถูกหรือผิด)
   );
   const shown = new Set();
   let max = Math.max(0, Math.min(Number(maxWatched) || 0, duration));
@@ -101,7 +101,7 @@ export function createFlow({ questions, duration, maxWatched = 0, previous = [] 
     /** Server truth (lesson_load's `answered`): finished questions become done, an open one closes. */
     sync(answered) {
       for (const a of answered ?? []) {
-        if (a && (a.correct || a.attempt >= 2)) this.answered(a.question_id, { finished: true });
+        if (a && Number(a.attempt) > 0) this.answered(a.question_id, { finished: true });
       }
     },
     nextQuestion() {
@@ -131,18 +131,18 @@ export function createFlow({ questions, duration, maxWatched = 0, previous = [] 
  * @param {number} before  attempts this page knew of before the lost send
  * @returns {{kind: 'none'|'retry'|'finished', recorded: boolean, attempt: number, result?: object}}
  *   none = no attempt on the server (resend is safe); retry = 1 attempt used, one left;
- *   finished = correct or 2 attempts (close the sheet with `result`). recorded = the lost send counted.
+ *   finished = answered (one try per question per round; close the sheet with `result`). recorded = the lost send counted.
  */
 export function reconcileAnswer(answered, id, before = 0) {
   const a = (answered ?? []).find((x) => x && x.question_id === id);
   if (!a || !(Number(a.attempt) > 0)) return { kind: 'none', recorded: false, attempt: 0 };
   const attempt = Number(a.attempt);
-  const finished = !!a.correct || attempt >= 2;
+  const finished = true; // ตอบได้ครั้งเดียว: มีคำตอบแล้วคือจบข้อ
   const result = {
     correct: !!a.correct, attempt, points: Number(a.points) || 0, finished,
     reveal: finished ? (a.reveal ?? null) : null, explanation: null,
   };
-  return { kind: finished ? 'finished' : 'retry', recorded: attempt > (Number(before) || 0), attempt, result };
+  return { kind: 'finished', recorded: attempt > (Number(before) || 0), attempt, result };
 }
 
 /** Wait before the second server check when the first one found nothing new (see recheck). */

@@ -1,6 +1,6 @@
 // หน้าแรก (ก่อนเข้าระบบ) และหน้านักเรียน: คะแนน / แบบทดสอบ / ปฏิทิน
 const Student = (() => {
-  let data = null, subjectId = null, view = 'home';
+  let data = null, alerts = [], subjectId = null, view = 'home';
 
   const WEEK = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
   const isoOf = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -13,16 +13,16 @@ const Student = (() => {
     cells += '<span></span>'.repeat(new Date(y, m, 1).getDay());
     for (let d = 1; d <= new Date(y, m + 1, 0).getDate(); d++) {
       const iso = isoOf(new Date(y, m, d));
-      cells += `<span class="${iso === today ? 'today' : events.some(e => e.event_date === iso) ? 'ev' : ''}">${d}</span>`;
+      const has = events.some(e => e.event_date === iso);
+      cells += has ? `<button type="button" class="${iso === today ? 'today' : 'ev'}" data-day="${iso}" aria-label="ดูกิจกรรมวันที่ ${d}">${d}</button>` : `<span class="${iso === today ? 'today' : ''}">${d}</span>`;
     }
     const prefix = isoOf(month).slice(0, 7);
-    const list = events.filter(e => e.event_date.startsWith(prefix)).sort((a, b) => a.event_date.localeCompare(b.event_date));
+    const count = events.filter(e => e.event_date.startsWith(prefix)).length;
     return `<div class="row between"><button class="btn sm" data-month="-1" aria-label="เดือนก่อน">‹</button>
         <h4>${esc(month.toLocaleDateString('th-TH', { month: 'long', year: 'numeric' }))}</h4>
         <button class="btn sm" data-month="1" aria-label="เดือนถัดไป">›</button></div>
       <div class="cal" style="margin-top:12px">${cells}</div>
-      <div class="list" style="margin-top:12px">${list.map(e => `<div class="item"><b>${esc(thDate(e.event_date))}</b> · ${esc(e.title)}
-        ${e.body ? `<div class="small dim">${esc(e.body)}</div>` : ''}</div>`).join('') || '<div class="small dim center">เดือนนี้ไม่มีกิจกรรม</div>'}</div>`;
+      <div class="small dim center" style="margin-top:12px">${count ? 'กดวันที่ที่มีสีเพื่อดูรายละเอียดกิจกรรม' : 'เดือนนี้ไม่มีกิจกรรม'}</div>`;
   }
 
   function bindCalendar(box, posts) {
@@ -30,6 +30,10 @@ const Student = (() => {
     const draw = () => {
       box.innerHTML = calendarHtml(posts, month);
       $$('[data-month]', box).forEach(b => b.onclick = () => { month.setMonth(month.getMonth() + Number(b.dataset.month)); draw(); });
+      $$('[data-day]', box).forEach(b => b.onclick = () => {
+        const day = posts.filter(e => e.kind === 'event' && e.event_date === b.dataset.day);
+        modal(thDate(b.dataset.day), `<div class="list">${day.map(e => `<div class="item"><b>${esc(e.title)}</b>${e.body ? `<div class="small" style="white-space:pre-line">${esc(e.body)}</div>` : ''}${safeUrl(e.link) ? `<a class="small" href="${esc(e.link)}" target="_blank" rel="noopener">เปิดลิงก์</a>` : ''}</div>`).join('')}</div>`);
+      });
     };
     draw();
   }
@@ -150,10 +154,13 @@ const Student = (() => {
   // ห้อง Quiz Live ที่ครูเปิดอยู่ (ยังไม่จบ)
   const liveOpen = () => data.subjects.flatMap(s => s.lives || []).filter(l => l.status !== 'ended').length;
 
-  // วิดีโอ แล้วแบบทดสอบ (Quiz Live อยู่ในหน้าของตัวเอง)
-  const activities = s => [
-    ...(typeof VideoStudent !== 'undefined' ? s.videos.map(v => VideoStudent.card(v)) : []),
-    ...s.quizzes.map(quizCard)].join('') || '<div class="card empty">ยังไม่มีกิจกรรมที่เปิดให้ทำ</div>';
+  // แยกเป็น 2 หมวด: วิดีโอ กับ แบบทดสอบ/งานอื่น ๆ (Quiz Live อยู่ในหน้าของตัวเอง)
+  const activities = s => {
+    const vids = typeof VideoStudent !== 'undefined' ? s.videos.map(v => VideoStudent.card(v)) : [];
+    const qs = s.quizzes.map(quizCard);
+    const sec = (title, n, items) => items.length ? `<section class="act-sec stack"><h3 class="act-h">${title} <span class="small dim">(${n})</span></h3>${items.join('')}</section>` : '';
+    return sec('วิดีโอ', vids.length, vids) + sec('แบบทดสอบและงานอื่น ๆ', qs.length, qs) || '<div class="card empty">ยังไม่มีกิจกรรมที่เปิดให้ทำ</div>';
+  };
 
   function dots(got, max) {
     const total = 20, on = max > 0 ? Math.round(got / max * total) : 0;
@@ -223,24 +230,24 @@ const Student = (() => {
     const stat = (icon, label, value) => `<div class="card stat">${ICON[icon]}<div class="small dim">${label}</div><div class="v">${value}</div></div>`;
     const q = s.quiz;
     const u = data.student, C = 2 * Math.PI * 45, arc = Math.max(0, Math.min(1, Number(s.total) / (Number(s.max) || 100))) * C;
+    const tile = (attr, icon, title, sub) => `<button class="card click tile" ${attr}>${ICON[icon]}<b>${title}</b><span class="small dim">${sub}</span></button>`;
     return `<div class="card hub">${greetCard(u)}${subjectBar}
-      <div class="ring" role="img" aria-label="คะแนนรวม ${num(s.total)} จาก ${num(s.max)}">
-        <svg viewBox="0 0 100 100" fill="none"><defs><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" style="stop-color:var(--ring-a)"/><stop offset=".55" style="stop-color:var(--ring-b)"/><stop offset="1" style="stop-color:var(--ring-c)"/></linearGradient></defs>
-          <circle class="trk" cx="50" cy="50" r="45" stroke-width="7"/>
-          <circle cx="50" cy="50" r="45" stroke="url(#rg)" stroke-width="7" stroke-linecap="round" stroke-dasharray="${arc.toFixed(1)} ${C.toFixed(1)}" ${arc < 1 ? 'opacity="0"' : ''}/></svg>
-        <div class="in"><div class="n">${num(s.total)}</div><div class="of">/ ${num(s.max)} คะแนนรวม</div></div></div>
-      <div class="grades">
-        <div class="g"><div class="k">เกรดปัจจุบัน</div><div class="v">${esc(s.grade ?? '-')}</div><div class="small dim">คิดเป็น ${num(s.total)}%</div></div>
-        <div class="g"><div class="k">เกรดที่คาดว่าจะได้</div><div class="v">${esc(s.expected_grade ?? '-')}</div><div class="small dim">${s.expected_pct != null ? 'ถ้าได้อัตราเดิมต่อไป ≈ ' + num(s.expected_pct) + '%' : 'ยังไม่มีคะแนนให้คำนวณ'}</div></div></div>
-      <button class="card click" data-attendance style="width:100%"><div class="row between"><div><b>การมาเรียนของฉัน</b><div class="small dim">ดูว่าคาบไหนมา คาบไหนขาด (จาก Quiz Live และที่ครูเช็คให้)</div></div><span>›</span></div></button>
+      <div class="sum">
+        <div class="ring" role="img" aria-label="คะแนนรวม ${num(s.total)} จาก ${num(s.max)}">
+          <svg viewBox="0 0 100 100" fill="none"><defs><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" style="stop-color:var(--ring-a)"/><stop offset=".55" style="stop-color:var(--ring-b)"/><stop offset="1" style="stop-color:var(--ring-c)"/></linearGradient></defs>
+            <circle class="trk" cx="50" cy="50" r="45" stroke-width="9"/>
+            <circle cx="50" cy="50" r="45" stroke="url(#rg)" stroke-width="9" stroke-linecap="round" stroke-dasharray="${arc.toFixed(1)} ${C.toFixed(1)}" ${arc < 1 ? 'opacity="0"' : ''}/></svg>
+          <div class="in"><div class="n">${num(s.total)}</div><div class="of">/ ${num(s.max)}</div></div></div>
+        <div class="grades">
+          <div class="g"><div class="k">เกรดปัจจุบัน</div><div class="v">${esc(s.grade ?? '-')}</div></div>
+          <div class="g"><div class="k">เกรดที่คาดว่าจะได้</div><div class="v">${esc(s.expected_grade ?? '-')}</div></div>
+          <div class="small dim gnote">${s.expected_pct != null ? 'ถ้าได้อัตราเดิมต่อไป ≈ ' + num(s.expected_pct) + '%' : 'ยังไม่มีคะแนนให้คำนวณ'}${st && st.rank ? ` · อันดับในห้อง ${st.rank}/${st.of}` : ''}</div></div></div>
       <div class="two">
-        <button class="card click" data-docs><b>เอกสารการเรียน</b><div class="small dim">${(data.docs || []).filter(d => d.subject_id === s.id).length} รายการ</div></button>
-        <button class="card click" data-rank><b>อันดับ Quiz ในห้อง</b><div class="small dim">ดูอันดับ แข่งกับเพื่อน</div></button>
-      </div>
-      <div class="two">
-        ${stat('percent', 'คะแนน Quiz Live เสริม', s.quiz ? `${num(s.quiz.score)} / ${QUIZ_MAX}` : '-')}
-        ${st && st.rank ? stat('trophy', 'อันดับในห้อง', `${st.rank} / ${st.of}`) : stat('quiz', 'กิจกรรมที่รอทำ', open)}
+        ${tile('data-attendance', 'calendar', 'การมาเรียน', 'คาบที่มา / ขาด')}
+        ${tile('data-docs', 'file', 'เอกสารการเรียน', `${(data.docs || []).filter(d => d.subject_id === s.id).length} รายการ`)}
+        ${tile('data-rank', 'trophy', 'อันดับ Quiz', 'แข่งกับเพื่อนในห้อง')}
+        ${tile('data-go="quiz"', 'quiz', 'กิจกรรมที่รอทำ', open ? `${open} รายการ` : 'ไม่มีงานค้าง')}
       </div>
       <h3 style="margin-top:6px">คะแนนแต่ละช่วง</h3>
       <div class="two">${PERIODS.map((p, i) => {
@@ -320,12 +327,15 @@ const Student = (() => {
 
   async function home() {
     data = await Api.rpc('student_home', { p_token: Store.token });
+    alerts = await Api.rpc('student_att_alerts', { p_token: Store.token }).catch(() => []);
     const u = data.student;
     if (!data.subjects.some(s => s.id === subjectId)) subjectId = data.subjects[0]?.id || null;
     document.title = data.settings.site || 'Physics Hub';
     const seenKey = 'ph-news-seen';
     const newsPosts = () => data.posts.filter(p => p.kind === 'news');
-    const unread = () => { const seen = localStorage.getItem(seenKey) || ''; return newsPosts().filter(p => p.created_at > seen).length; };
+    const attKey = a => a.id + ':' + a.n + '/' + a.t;
+    const attSeen = () => { try { return JSON.parse(localStorage.getItem('ph-att-seen') || '[]'); } catch { return []; } };
+    const unread = () => { const seen = localStorage.getItem(seenKey) || ''; const s2 = attSeen(); return newsPosts().filter(p => p.created_at > seen).length + alerts.filter(a => !s2.includes(attKey(a))).length; };
     const bellDot = () => { const n = unread(); return n ? `<span class="dot">${n > 9 ? '9+' : n}</span>` : ''; };
     header(fullName(u), `ชั้น ${roomOf(u)} เลขที่ ${u.no ?? '-'} · ${u.sid}`,
       `<button class="round" id="bell" aria-label="แจ้งเตือนข่าวสาร" title="ข่าวสาร">${ICON.bell}${bellDot()}</button>`,
@@ -333,8 +343,11 @@ const Student = (() => {
       `<button class="round" id="out" aria-label="ออกจากระบบ" title="ออกจากระบบ">${ICON.logout}</button>`, true);
     $$('#top .logo img').forEach(i => { i.onerror = () => i.replaceWith(document.createTextNode(i.dataset.ch || '?')); });
     $('#bell').onclick = () => {
-      modal('ข่าวสาร', newsPosts().length ? `<div>${newsPosts().map(p => `<div class="news-item"><div class="row between"><b>${esc(p.title)}</b><span class="small dim">${esc(thDate(p.created_at))}</span></div>
-        <div class="small" style="white-space:pre-line">${esc(p.body)}</div>${safeUrl(p.link) ? `<a class="small" href="${esc(p.link)}" target="_blank" rel="noopener">เปิดลิงก์</a>` : ''}</div>`).join('')}</div>` : '<div class="empty">ยังไม่มีข่าวสาร</div>');
+      const attHtml = alerts.map(a => '<div class="news-item"><div class="row between"><b>⚠️ เวลาเรียนไม่ถึง 80% · ' + esc(a.code) + ' ' + esc(a.name) + '</b><span class="badge lv-onair">' + a.pct + '%</span></div>' +
+        '<div class="small">เข้าเรียน ' + a.n + ' จาก ' + a.t + ' คาบ (ไม่ได้เข้าเรียน ' + (a.t - a.n) + ' คาบ รวมลากิจ/ลาป่วย/ขาด) · ต้องชดเชยด้วยการดูวิดีโอที่ครูเปิดให้' + (a.per ? ' (ประมาณ ' + a.per + ' นาทีต่อ 1 คาบ ชดเชยแล้ว ' + a.covered + ' คาบ)' : '') + '</div></div>').join('');
+      modal('ข่าวสาร', attHtml + (newsPosts().length ? `<div>${newsPosts().map(p => `<div class="news-item"><div class="row between"><b>${esc(p.title)}</b><span class="small dim">${esc(thDate(p.created_at))}</span></div>
+        <div class="small" style="white-space:pre-line">${esc(p.body)}</div>${safeUrl(p.link) ? `<a class="small" href="${esc(p.link)}" target="_blank" rel="noopener">เปิดลิงก์</a>` : ''}</div>`).join('')}</div>` : (attHtml ? '' : '<div class="empty">ยังไม่มีข่าวสาร</div>')));
+      localStorage.setItem('ph-att-seen', JSON.stringify(alerts.map(attKey)));
       const latest = newsPosts().map(p => p.created_at).sort().pop();
       if (latest) localStorage.setItem(seenKey, latest);
       $('#bell .dot')?.remove();

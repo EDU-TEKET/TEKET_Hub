@@ -181,6 +181,11 @@ export function createSource(el, opts) {
   const host = document.createElement('div');
   el.replaceChildren(host);
 
+  // เล่นแล้วกล่องวิดีโอเปลี่ยนขนาด (หมุนจอ เต็มจอ) ต้องบอกตัวเล่นเอง ไม่งั้นภาพค้างเป็นขนาดเดิมเล็กอยู่มุมกล่อง
+  const fit = () => { try { if (player && ready && el.clientWidth > 0) player.setSize(el.clientWidth, el.clientHeight); } catch { /* ยังไม่พร้อม */ } };
+  const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : null;
+  if (ro) ro.observe(el);
+
   const report = (s) => {
     if (s === reported) return;
     reported = s;
@@ -225,6 +230,7 @@ export function createSource(el, opts) {
         onReady: () => {
           if (destroyed) return;
           ready = true;
+          fit();
           try { player.setPlaybackRate(1); } catch { /* not ready yet */ }
           timer = setInterval(tick, TICK_MS);
           if (wantPlay) api.play();
@@ -275,6 +281,7 @@ export function createSource(el, opts) {
     destroy() {
       destroyed = true;
       ready = false;
+      if (ro) ro.disconnect();
       wantPlay = false;
       if (timer) clearInterval(timer);
       timer = null;
