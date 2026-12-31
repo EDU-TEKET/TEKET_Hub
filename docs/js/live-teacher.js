@@ -577,6 +577,15 @@ const LiveTeacher = (() => {
   }
 
   /* ---------------- แท็บเช็คชื่อ (ครู/แอดมิน) ---------------- */
+  // สถานะที่กดเปลี่ยนแล้วแต่ยังไม่บันทึก (คาบ|เลขนักเรียน → สถานะ) กดเปลี่ยนในเครื่องทันที แล้วกดบันทึกครั้งเดียวทีหลัง
+  const attPending = new Map();
+  const PRESENT_ST = ['ป', 'ส'];   // กิจกรรม นับเป็นไม่ได้เข้าเรียน เหมือนลา
+  function applyPending(d) {
+    for (const r of d.rows) for (const [sid, c] of Object.entries(r.cells)) {
+      const st = attPending.get(sid + '|' + r.sid);
+      if (st) { c.status = st; c.present = PRESENT_ST.includes(st); c.manual = true; }
+    }
+  }
   async function attendanceTab(box, ctx) {
     const mine = ++gen;
     App.cleanup = () => { gen++; };
@@ -586,24 +595,25 @@ const LiveTeacher = (() => {
     const myRoom = rooms(ctx).includes(room) ? room : '';
     let d = await Api.rpc('teacher_live_attendance', { p_subject: ctx.subjectId, p_room: myRoom || null });
     if (mine !== gen) return;
+    applyPending(d);
     const ses = d.sessions;
     const cov = r => new Set((r.makeup && r.makeup.ids) || []);
     const per = (ctx.db.subjects.find(s => s.id === ctx.subjectId) || {}).makeup_minutes ?? 50;
     const stat = r => { const c = Object.values(r.cells).filter(x => x.present !== null); const n = c.filter(x => x.present).length + Object.keys(r.cells).filter(id => cov(r).has(id) && r.cells[id].present === false).length; return { n, t: c.length, pct: c.length ? Math.round(n / c.length * 100) : null }; };
     const dt = x => new Date(x).toLocaleDateString('th-TH', { day: 'numeric', month: 'short' });
-    const cellText = c => !c ? '-' : c.present === null ? '…' : c.status ? ({ 'ป': 'ปกติ', 'ส': 'สาย', 'ข': 'ขาด', 'ลก': 'ลากิจ', 'ลป': 'ลาป่วย' })[c.status] || c.status : c.present ? 'ปกติ' : 'ขาด';
-    const bodyHtml = () => (d.rows.map(r => { const st = stat(r); const lastC = ses.map(x => r.cells[x.id]).filter(c => c && c.present !== null).pop(); const rw = !lastC ? '' : lastC.present === false && cov(r).has(ses.find(x => r.cells[x.id] === lastC).id) ? 'rw-ok' : lastC.status === 'ส' ? 'rw-late' : lastC.status === 'ลก' || lastC.status === 'ลป' ? 'rw-leave' : lastC.present ? 'rw-ok' : 'rw-abs'; return '<tr class="' + rw + '"><td class="num">' + esc(r.no) + '</td><td>' + esc(r.name) + '</td><td>' + esc(r.room) + '</td>' +
-        ses.map(x => { const c = r.cells[x.id]; const cv = c && c.present === false && cov(r).has(x.id); return '<td class="lv-ac ' + (c ? (c.present === null ? 'wait' : c.present || cv ? 'yes' : 'no') : '') + (c && c.present !== null ? ' ' + (cv ? 'st-cov' : c.status === 'ส' ? 'st-late' : c.status === 'ลก' || c.status === 'ลป' ? 'st-leave' : c.present ? 'st-ok' : 'st-abs') : '') + '">' + (c ? '<button data-s="' + esc(x.id) + '" data-sid="' + esc(r.sid) + '">' + (cv ? 'ชดเชย' : cellText(c)) + (c.manual ? ' ✎' : '') + (c.present === null ? ' ' + c.n + '/' + x.asked : '') + '</button>' : '-') + '</td>'; }).join('') +
+    const cellText = c => !c ? '-' : c.present === null ? '…' : c.status ? ({ 'ป': 'ปกติ', 'ข': 'ขาด', 'ส': 'สาย', 'ลก': 'ลากิจ', 'ลป': 'ลาป่วย', 'กก': 'กิจกรรม' })[c.status] || c.status : c.present ? 'ปกติ' : 'ขาด';
+    const bodyHtml = () => (d.rows.map(r => { const st = stat(r); const lastC = ses.map(x => r.cells[x.id]).filter(c => c && c.present !== null).pop(); const rw = !lastC ? '' : lastC.present === false && cov(r).has(ses.find(x => r.cells[x.id] === lastC).id) ? 'rw-ok' : lastC.status === 'กก' ? 'rw-act' : lastC.status === 'ส' ? 'rw-late' : lastC.status === 'ลก' || lastC.status === 'ลป' ? 'rw-leave' : lastC.present ? 'rw-ok' : 'rw-abs'; return '<tr class="' + rw + '"><td class="num">' + esc(r.no) + '</td><td>' + esc(r.name) + '</td><td>' + esc(r.room) + '</td>' +
+        ses.map(x => { const c = r.cells[x.id]; const cv = c && c.present === false && cov(r).has(x.id); return '<td class="lv-ac ' + (c ? (c.present === null ? 'wait' : c.present || cv ? 'yes' : 'no') : '') + (c && c.present !== null ? ' ' + (cv ? 'st-cov' : c.status === 'กก' ? 'st-act' : c.status === 'ส' ? 'st-late' : c.status === 'ลก' || c.status === 'ลป' ? 'st-leave' : c.present ? 'st-ok' : 'st-abs') : '') + (attPending.has(x.id + '|' + r.sid) ? ' unsaved' : '') + '">' + (c ? '<button data-s="' + esc(x.id) + '" data-sid="' + esc(r.sid) + '">' + (cv ? 'ชดเชย' : cellText(c)) + (c.manual ? ' ✎' : '') + (c.present === null ? ' ' + c.n + '/' + x.asked : '') + '</button>' : '-') + '</td>'; }).join('') +
         '<td class="num">' + st.n + ' / ' + st.t + '</td><td class="num"><b' + (st.pct !== null && st.pct < 80 ? ' class="bad" title="เวลาเรียนไม่ถึง 80%"' : '') + '>' + (st.pct === null ? '-' : st.pct + '%') + (st.pct !== null && st.pct < 80 ? ' ⚠' : '') + '</b></td><td class="num small">' + (r.makeup && r.makeup.absent ? r.makeup.covered + '/' + r.makeup.absent + ' คาบ · ' + r.makeup.minutes + ' น.' : (r.makeup && r.makeup.minutes ? r.makeup.minutes + ' น.' : '-')) + '</td></tr>'; }).join('') || '<tr><td colspan="' + (6 + ses.length) + '" class="empty">ยังไม่มีนักเรียน/คาบ</td></tr>');
     const root = document.createElement('div');
     root.className = 'stack';
     root.innerHTML = '<div class="card stack"><div class="row between"><h3 class="grow">เช็คชื่อ (Quiz Live)</h3></div>' + subjectPills(ctx) +
       '<div class="row"><select id="at-room" style="width:auto;max-width:100%" aria-label="ห้อง"><option value="">ทุกห้อง</option>' + rooms(ctx).map(r => '<option ' + (r === myRoom ? 'selected' : '') + '>' + esc(r) + '</option>').join('') + '</select>' +
       '<button class="btn" id="at-new">+ คาบเช็คชื่อเอง</button><button class="btn primary" id="at-paste">วางรายชื่อเช็คชื่อ</button><button class="btn" id="at-csv">CSV</button><button class="btn primary" id="at-xlsx">Excel</button></div>' +
-      '<div class="row"><label class="small" for="at-per">ชดเชยด้วยวิดีโอ: ขาด 1 คาบ ต้องดูคลิปครบ (100% และตอบคำถามได้ตั้งแต่ครึ่งหนึ่ง) รวม</label><input id="at-per" type="number" min="0" max="600" step="5" value="' + per + '" style="width:90px"><span class="small">นาที (0 = ปิด)</span><button class="btn sm" id="at-per-save">บันทึก</button></div>' +
-      '<div class="small dim">นับว่ามาเรียนเมื่อคาบจบแล้วและตอบอย่างน้อยครึ่งหนึ่ง (ปัดขึ้น) ของข้อที่ถามจริง · ระหว่างคาบแสดง … · สีช่อง: เขียว ปกติ · ส้ม สาย · ฟ้า ลากิจ/ลาป่วย · แดง ขาด (ปกติกับสายนับว่ามา ลา/ขาดนับเป็นไม่ได้เข้าเรียน) · กดช่อง 1 ครั้งเปลี่ยนสถานะ ปกติ → สาย → ขาด → ลากิจ → ลาป่วย → ปกติ · ใต้หัวคอลัมน์เลือก "ทุกคน = …" เพื่อตั้งทั้งคาบ · กดค้างเพื่อกลับไปใช้ค่าที่ระบบคิด</div></div>' +
+      '<div class="row"><label class="small" for="at-per">ชดเชยด้วยวิดีโอ: ขาด 1 คาบ ต้องดูคลิปให้ครบ (100% และตอบคำถามถูกตั้งแต่ครึ่งหนึ่ง) รวม</label><input id="at-per" type="number" min="0" max="600" step="5" value="' + per + '" style="width:90px"><span class="small">นาที (0 = ปิดการชดเชย)</span><button class="btn sm" id="at-per-save">บันทึก</button></div>' +
+      '<div class="small dim">นับว่ามาเรียนเมื่อคาบจบแล้วและตอบอย่างน้อยครึ่งหนึ่ง (ปัดขึ้น) ของข้อที่ถามจริง · ระหว่างคาบแสดง … · สีช่อง: เขียว ปกติ · แดง ขาด · ส้ม สาย · ฟ้า ลากิจ/ลาป่วย · ชมพู กิจกรรม (ปกติกับสายนับว่ามา ลา/ขาด/กิจกรรมนับเป็นไม่ได้เข้าเรียน) · กดช่อง 1 ครั้งเปลี่ยนสถานะในเครื่อง (ยังไม่บันทึก มีแถบ "บันทึก" ขึ้นด้านล่าง กดครั้งเดียวบันทึกทั้งหมด) ปกติ → ขาด → สาย → ลากิจ → ลาป่วย → กิจกรรม → ปกติ · ใต้หัวคอลัมน์เลือก "ทุกคน = …" เพื่อตั้งทั้งคาบ · กดค้างเพื่อกลับไปใช้ค่าที่ระบบคิด</div></div>' +
       '<div class="wrap"><table class="lv-att"><thead><tr><th>เลขที่</th><th>ชื่อ</th><th>ห้อง</th>' +
-      ses.map(x => '<th class="lv-athead">' + esc(dt(x.date)) + '<div class="small dim">' + esc(x.title) + (x.manual ? ' ✎' : '') + '</div><div class="small dim">' + (x.status === 'ended' ? 'ถาม ' + x.asked + ' · ต้อง ' + x.need : 'กำลังสด') + '</div><select class="at-all" data-s="' + esc(x.id) + '" aria-label="ตั้งสถานะทุกคนในคาบนี้" style="width:100%;min-height:36px;margin-top:4px"><option value="">ทุกคน…</option><option value="ป">ทุกคน = ปกติ</option><option value="ส">ทุกคน = สาย</option><option value="ข">ทุกคน = ขาด</option><option value="ลก">ทุกคน = ลากิจ</option><option value="ลป">ทุกคน = ลาป่วย</option></select><div class="row" style="gap:6px;margin-top:6px;justify-content:center"><button type="button" class="btn" data-sed="' + esc(x.id) + '" style="min-height:36px;padding:0 10px">✎ แก้ไข</button><button type="button" class="btn" data-sdel="' + esc(x.id) + '" style="min-height:36px;padding:0 10px">🗑 ลบ</button></div></th>').join('') +
+      ses.map(x => '<th class="lv-athead">' + esc(dt(x.date)) + '<div class="small dim">' + esc(x.title) + (x.manual ? ' ✎' : '') + '</div><div class="small dim">' + (x.status === 'ended' ? 'ถาม ' + x.asked + ' · ต้อง ' + x.need : 'กำลังสด') + '</div><select class="at-all" data-s="' + esc(x.id) + '" aria-label="ตั้งสถานะทุกคนในคาบนี้" style="width:100%;min-height:36px;margin-top:4px"><option value="">ทุกคน…</option><option value="ป">ทุกคน = ปกติ</option><option value="ข">ทุกคน = ขาด</option><option value="ส">ทุกคน = สาย</option><option value="ลก">ทุกคน = ลากิจ</option><option value="ลป">ทุกคน = ลาป่วย</option><option value="กก">ทุกคน = กิจกรรม</option></select><div class="row" style="gap:6px;margin-top:6px;justify-content:center"><button type="button" class="btn" data-sed="' + esc(x.id) + '" style="min-height:36px;padding:0 10px">✎ แก้ไข</button><button type="button" class="btn" data-sdel="' + esc(x.id) + '" style="min-height:36px;padding:0 10px">🗑 ลบ</button></div></th>').join('') +
       '<th class="num">มา</th><th class="num">%</th><th class="num">ชดเชยวิดีโอ</th></tr></thead><tbody id="at-body">' +
       bodyHtml() + '</tbody></table></div>';
     box.replaceChildren(root);
@@ -631,20 +641,55 @@ const LiveTeacher = (() => {
       });
     };
     $('#at-paste', root).onclick = () => pasteAttendance(ctx, d, myRoom, ses);
+    // แถบบันทึก: กดเปลี่ยนสถานะเก็บไว้ในเครื่องก่อน (เร็ว) แล้วกดบันทึกครั้งเดียว
+    const bar = document.createElement('div');
+    bar.className = 'lv-savebar';
+    bar.hidden = true;
+    root.append(bar);
+    const mineKeys = () => [...attPending.keys()].filter(k => ses.some(x => x.id === k.split('|')[0]));
+    function paintBar() {
+      const n = mineKeys().length;
+      bar.hidden = n === 0;
+      if (!n) return;
+      bar.innerHTML = '<span class="grow"><b>' + n + '</b> ช่องที่เปลี่ยนแล้ว ยังไม่ได้บันทึก</span><button class="btn" id="at-undo">ยกเลิกที่เปลี่ยน</button><button class="btn primary" id="at-save">บันทึก</button>';
+      $('#at-undo', bar).onclick = async () => { mineKeys().forEach(k => attPending.delete(k)); d = await Api.rpc('teacher_live_attendance', { p_subject: ctx.subjectId, p_room: myRoom || null }); applyPending(d); $('#at-body', root).innerHTML = bodyHtml(); paintBar(); };
+      $('#at-save', bar).onclick = e => busy(e.target, async () => {
+        const items = mineKeys().map(k => [k, attPending.get(k)]);
+        let fail = 0, msg = '';
+        for (let i = 0; i < items.length; i += 8) {
+          await Promise.all(items.slice(i, i + 8).map(async ([k, st]) => {
+            const [sess, sid] = k.split('|');
+            try { await Api.rpc('teacher_live_attendance_status', { p_session: sess, p_sid: sid, p_status: st }); if (attPending.get(k) === st) attPending.delete(k); } catch (err) { fail++; msg = err.message; }
+          }));
+        }
+        d = await Api.rpc('teacher_live_attendance', { p_subject: ctx.subjectId, p_room: myRoom || null });
+        applyPending(d);
+        $('#at-body', root).innerHTML = bodyHtml();
+        paintBar();
+        if (fail) toast('บันทึกไม่สำเร็จ ' + fail + ' ช่อง (' + msg + ') กดบันทึกอีกครั้ง', 'bad');
+        else toast('บันทึก ' + items.length + ' ช่องแล้ว', 'ok');
+      });
+    }
+    paintBar();
     const setStatus = async (b, st) => {
       b.disabled = true;
       try {
         await Api.rpc('teacher_live_attendance_status', { p_session: b.dataset.s, p_sid: b.dataset.sid, p_status: st });
         d = await Api.rpc('teacher_live_attendance', { p_subject: ctx.subjectId, p_room: myRoom || null });
+        applyPending(d);
         $('#at-body', root).innerHTML = bodyHtml();
+        paintBar();
       } catch (err) { toast(err.message, 'bad'); b.disabled = false; }
     };
     const setCell = async (b, value) => {
       b.disabled = true;
+      attPending.delete(b.dataset.s + '|' + b.dataset.sid);
       try {
         await Api.rpc('teacher_live_attendance_set', { p_session: b.dataset.s, p_sid: b.dataset.sid, p_present: value });
         d = await Api.rpc('teacher_live_attendance', { p_subject: ctx.subjectId, p_room: myRoom || null });
+        applyPending(d);
         $('#at-body', root).innerHTML = bodyHtml();
+        paintBar();
       } catch (err) { toast(err.message, 'bad'); b.disabled = false; }
     };
     const cellBtn = e => e.target.closest('button[data-s]');
@@ -690,6 +735,7 @@ const LiveTeacher = (() => {
         const rows = d.rows.filter(r => r.cells[sid]).map(r => ({ sid: r.sid, status: st }));
         if (!rows.length) throw new Error('ไม่มีนักเรียนในคาบนี้');
         await Api.rpc('teacher_live_attendance_import', { p_subject: ctx.subjectId, p_room: '', p_date: null, p_title: '', p_rows: rows, p_session: sid, p_default: null });
+        [...attPending.keys()].filter(k => k.startsWith(sid + '|')).forEach(k => attPending.delete(k));
         ctx.redraw();
         toast('ตั้ง ' + rows.length + ' คนเป็น ' + ATT_NAME[st] + ' แล้ว', 'ok');
       } catch (err) { toast(err.message, 'bad'); sel.value = ''; sel.disabled = false; }
@@ -699,15 +745,19 @@ const LiveTeacher = (() => {
       if (!b || b.disabled) return;
       if (press === 'done') { press = null; return; }
       const row = d.rows.find(x => x.sid === b.dataset.sid), c = row.cells[b.dataset.s];
-      const ORDER = ['ป', 'ส', 'ข', 'ลก', 'ลป'];   // ปกติ → สาย → ขาด → ลากิจ → ลาป่วย → ปกติ
+      const ORDER = ['ป', 'ข', 'ส', 'ลก', 'ลป', 'กก'];   // ปกติ → ขาด → สาย → ลากิจ → ลาป่วย → กิจกรรม → ปกติ
       const cur = c.status || (c.present === true ? 'ป' : c.present === false ? 'ข' : '');
-      setStatus(b, ORDER[(ORDER.indexOf(cur) + 1) % ORDER.length]);
+      const next = ORDER[(ORDER.indexOf(cur) + 1) % ORDER.length];
+      attPending.set(b.dataset.s + '|' + b.dataset.sid, next);   // เปลี่ยนในเครื่องทันที ยังไม่ส่งฐานข้อมูล
+      c.status = next; c.present = PRESENT_ST.includes(next); c.manual = true;
+      $('#at-body', root).innerHTML = bodyHtml();
+      paintBar();
     });
   }
 
   /* ---------------- วางรายชื่อเช็คชื่อ: เลขที่ 5 หลัก-สถานะ ---------------- */
-  const ATT_CODE = { 'ป': 'ป', 'ลก': 'ลก', 'ลป': 'ลป', 'ส': 'ส', 'ข': 'ข', 'ปกติ': 'ป', 'มา': 'ป', 'ลากิจ': 'ลก', 'ลาป่วย': 'ลป', 'สาย': 'ส', 'ขาด': 'ข' };
-  const ATT_NAME = { 'ป': 'ปกติ', 'ลก': 'ลากิจ', 'ลป': 'ลาป่วย', 'ส': 'สาย', 'ข': 'ขาด' };
+  const ATT_CODE = { 'ป': 'ป', 'ลก': 'ลก', 'ลป': 'ลป', 'ส': 'ส', 'ข': 'ข', 'กก': 'กก', 'กิจกรรม': 'กก', 'ปกติ': 'ป', 'มา': 'ป', 'ลากิจ': 'ลก', 'ลาป่วย': 'ลป', 'สาย': 'ส', 'ขาด': 'ข' };
+  const ATT_NAME = { 'ป': 'ปกติ', 'ข': 'ขาด', 'ส': 'สาย', 'ลก': 'ลากิจ', 'ลป': 'ลาป่วย', 'กก': 'กิจกรรม' };
   function parseAttendance(text) {
     const ok = [], bad = [];
     String(text || '').split(/\r?\n/).forEach((raw, i) => {
@@ -722,7 +772,7 @@ const LiveTeacher = (() => {
   function pasteAttendance(ctx, d, myRoom, ses) {
     const today = new Date().toLocaleDateString('sv-SE');
     const mans = ses.filter(x => x.manual);
-    const m = modal('วางรายชื่อเช็คชื่อ', '<div class="form"><div class="full small dim">วางทีละบรรทัดแบบ <b>เลขที่นักเรียน 5 หลัก-สถานะ</b> เช่น 12345-ป · สถานะ: ป ปกติ · ลก ลากิจ · ลป ลาป่วย · ส สาย · ข ขาด (ป กับ ส นับว่ามาเรียน ลากิจ/ลาป่วย/ขาดนับเป็นไม่ได้เข้าเรียน — นักเรียนลาได้ รวมแล้วเวลาเรียนต้องไม่ต่ำกว่า 80% ถ้าต่ำกว่าต้องชดเชยด้วยวิดีโอ)</div>' +
+    const m = modal('วางรายชื่อเช็คชื่อ', '<div class="form"><div class="full small dim">วางทีละบรรทัดแบบ <b>เลขที่นักเรียน 5 หลัก-สถานะ</b> เช่น 12345-ป · สถานะ: ป ปกติ · ข ขาด · ส สาย · ลก ลากิจ · ลป ลาป่วย · กก กิจกรรม (ป ส นับว่ามาเรียน ลากิจ/ลาป่วย/ขาด/กิจกรรมนับเป็นไม่ได้เข้าเรียน — นักเรียนลาได้ รวมแล้วเวลาเรียนต้องไม่ต่ำกว่า 80% ถ้าต่ำกว่าต้องชดเชยด้วยวิดีโอ)</div>' +
       '<div><label class="f">คาบ</label><select id="pa-ses"><option value="">สร้างคาบใหม่</option>' + mans.map(x => '<option value="' + esc(x.id) + '">แก้คาบเดิม: ' + esc(new Date(x.date).toLocaleDateString('th-TH', { day: 'numeric', month: 'short' }) + ' ' + x.title) + '</option>').join('') + '</select></div>' +
       '<div><label class="f">ห้อง</label><select id="pa-room"><option value="">ทุกห้อง</option>' + rooms(ctx).map(r => '<option ' + (r === myRoom ? 'selected' : '') + '>' + esc(r) + '</option>').join('') + '</select></div>' +
       '<div><label class="f">วันที่</label><input type="date" id="pa-date" value="' + today + '"></div>' +

@@ -188,3 +188,11 @@ tr.lv-low td{background:var(--bad-soft)}
 .lv-yours>div{background:rgba(255,255,255,.18);border-radius:16px;padding:8px 16px;min-width:120px;max-width:100%;text-align:center;overflow-wrap:anywhere}
 .lv-yours span{display:block;font-size:13px;opacity:.85}.lv-yours b{font-size:clamp(18px,5vw,24px);font-weight:700}
 .lv-yours .ok{background:rgba(255,255,255,.3)}
+
+/* กิจกรรม = สีชมพู */
+.lv-ac.st-act button{color:#db2777}[data-theme=dark] .lv-ac.st-act button{color:#f9a8d4}
+.lv-ac.st-act{background:#fdf2f8}[data-theme=dark] .lv-ac.st-act{background:rgba(249,168,212,.12)}
+.lv-attrow.st-act .lv-st{color:#db2777}[data-theme=dark] .lv-attrow.st-act .lv-st{color:#f9a8d4}
+tr.rw-act td:first-child{box-shadow:inset 3px 0 0 #db2777}
+.lv-savebar{position:sticky;bottom:0;z-index:5;display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 14px;background:var(--card,#fff);border:1px solid var(--line);border-radius:12px;box-shadow:0 -4px 16px rgba(0,0,0,.12)}.lv-savebar[hidden]{display:none}.lv-savebar .btn{min-height:44px}
+.lv-ac.unsaved{position:relative}.lv-ac.unsaved::after{content:"";position:absolute;top:6px;right:6px;width:7px;height:7px;border-radius:50%;background:#f59e0b}

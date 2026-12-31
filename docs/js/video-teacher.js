@@ -172,7 +172,6 @@ const VideoTeacher = (() => {
     box.innerHTML = `<div class="stack vq">${head(l, '<button class="btn sm" id="vt-res">ผลนักเรียน</button>')}
       <div class="card stack"><div class="vt-video" id="vt-prev"></div>
         <div class="row"><button class="btn primary sm" id="vt-q">+ คำถาม ณ เวลานี้</button>
-          <button class="btn sm" id="vt-g">+ คำถามนาทีทอง</button>
           <span class="small dim">ความยาว ${mmss(l.duration)} · รวม ${num(data.points)} คะแนน</span></div></div>
       ${data.questions.map((q, i) => `<div class="card vt-q ${q.kind === 'golden' ? 'vt-gold' : ''}" data-q="${esc(q.id)}">
         <div class="grow">
@@ -198,7 +197,6 @@ const VideoTeacher = (() => {
 
     const now = () => Math.floor(player?.time() || 0);
     $('#vt-q', box).onclick = () => { player?.pause(); questionForm(ctx, l, null, 'normal', now()); };
-    $('#vt-g', box).onclick = () => { player?.pause(); questionForm(ctx, l, null, 'golden', now()); };
     $$('[data-q]', box).forEach(row => {
       const q = data.questions.find(x => x.id === row.dataset.q);
       $('[data-edit]', row).onclick = () => { player?.pause(); questionForm(ctx, l, q, q.kind, q.at_second); };

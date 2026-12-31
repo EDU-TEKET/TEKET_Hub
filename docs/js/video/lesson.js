@@ -390,6 +390,25 @@ export function mount(root, { api, createSource, data, loadSent, onBack, onStop 
         });
     }
 
+    // เตือนเมื่อนักเรียนพยายามกรอ/ข้ามวิดีโอ (หยุดวิดีโอไว้ก่อน กด "เข้าใจแล้ว" จึงดูต่อ)
+    let skipWarn = null;
+    function warnSkip() {
+      if (skipWarn || !alive) return;
+      if (source && srcState === 'playing') source.pause();
+      const ok = button('btn primary', 'เข้าใจแล้ว', () => {
+        skipWarn?.remove();
+        skipWarn = null;
+        if (alive && source && !sheet && flow.canResume() && !gold.blocking()) source.play();
+      });
+      skipWarn = h('div', { class: 'sheet-scrim skip-warn' },
+        h('section', { class: 'sheet', attrs: { role: 'alertdialog', 'aria-modal': 'true', 'aria-label': 'ห้ามกรอหรือข้ามวิดีโอ', tabindex: '-1' } },
+          h('h3', { text: '⚠️ กรอหรือข้ามวิดีโอไม่ได้' }),
+          h('p', { text: 'ต้องดูต่อเนื่องจนจบ ระบบนับเวลาที่ดูจริงเท่านั้น ย้อนกลับไปดูซ้ำได้เฉพาะส่วนที่ดูแล้ว ถ้ากรอไปข้างหน้าระบบจะพาย้อนกลับมาที่เดิม' }),
+          ok));
+      root.append(skipWarn);
+      ok.focus();
+    }
+
     // ตอบถูกไม่ถึง 50%: ต้องดูใหม่ตั้งแต่ต้น (ฐานข้อมูลเริ่มรอบใหม่ให้แล้ว กรอข้ามไม่ได้)
     function showRetake() {
       const go = button('btn primary', 'เริ่มดูใหม่ตั้งแต่ต้น', async () => {
@@ -661,7 +680,7 @@ export function mount(root, { api, createSource, data, loadSent, onBack, onStop 
     function onTime(pos) {
       if (!source) return;
       const act = flow.onTime(pos);
-      if (act.type === 'seek') { source.seek(act.to); return; }
+      if (act.type === 'seek') { source.seek(act.to); warnSkip(); return; }
       if (act.type === 'question') {
         source.pause();
         const q = act.question;
@@ -687,12 +706,14 @@ export function mount(root, { api, createSource, data, loadSent, onBack, onStop 
       if (!source || !canPlay()) return;
       const r = track.getBoundingClientRect();
       const x = Math.min(Math.max(0, ev.clientX - r.left), r.width);
-      source.seek(Math.min((x / r.width) * duration, flow.maxWatched()));
+      const want = (x / r.width) * duration;
+      source.seek(Math.min(want, flow.maxWatched()));
+      if (want > flow.maxWatched() + 1.5) warnSkip();
     });
     track.addEventListener('keydown', (ev) => {
       if (!source || !canPlay()) return;
       if (ev.key === 'ArrowLeft') source.seek(Math.max(0, source.pos() - 5));
-      else if (ev.key === 'ArrowRight') source.seek(Math.min(flow.maxWatched(), source.pos() + 5));
+      else if (ev.key === 'ArrowRight') { if (source.pos() + 5 > flow.maxWatched() + 1.5) warnSkip(); source.seek(Math.min(flow.maxWatched(), source.pos() + 5)); }
       else return;
       ev.preventDefault();
     });
@@ -736,6 +757,7 @@ export function mount(root, { api, createSource, data, loadSent, onBack, onStop 
       clearInterval(timer);
       document.removeEventListener('visibilitychange', onVis);
       gold.destroy();
+      skipWarn?.remove();
       closeSheet();
       source?.destroy();
       source = null;

@@ -380,12 +380,13 @@ const LiveStudent = (() => {
       const mk = sb.makeup || {}, cov = new Set(mk.ids || []);
       const done = sb.sessions.filter(x => x.present !== null);
       const n = done.filter(x => x.present || cov.has(x.id)).length, pct = done.length ? Math.round(n / done.length * 100) : null;
-      return `<div class="card stack lv-attcard"><div class="row between"><h3 class="grow">${esc(sb.name)}</h3>
+      return `<div class="card stack lv-attinfo"><div class="row between"><h3 class="grow">${esc(sb.name)}</h3>
           <span class="badge ${pct !== null && pct < 80 ? 'lv-onair' : 'ok'}">${pct === null ? 'ยังไม่มีคาบ' : pct + '%'}</span></div>
-        <div class="small dim">${esc(sb.code)} · มาเรียน ${n} จาก ${done.length} คาบ</div>${makeupLine(mk)}
-        ${sb.sessions.map(x => `<div class="row between lv-attrow ${x.present === null ? '' : (x.present || cov.has(x.id) ? 'yes' : 'no') + ' ' + (x.present === false && cov.has(x.id) ? 'st-cov' : x.status === 'ส' ? 'st-late' : x.status === 'ลก' || x.status === 'ลป' ? 'st-leave' : x.present ? 'st-ok' : 'st-abs')}">
+        <div class="small dim">${esc(sb.code)} · มาเรียน ${n} จาก ${done.length} คาบ</div>${makeupLine(mk)}</div>
+        <div class="card stack lv-attcard"><h3>รวมการมาเรียน</h3>
+        ${sb.sessions.map(x => `<div class="row between lv-attrow ${x.present === null ? '' : (x.present || cov.has(x.id) ? 'yes' : 'no') + ' ' + (x.present === false && cov.has(x.id) ? 'st-cov' : x.status === 'กก' ? 'st-act' : x.status === 'ส' ? 'st-late' : x.status === 'ลก' || x.status === 'ลป' ? 'st-leave' : x.present ? 'st-ok' : 'st-abs')}">
           <span class="grow"><b>${esc(thDate(x.date))}</b> ${esc(x.title)}<div class="small dim">${x.manual ? 'ครูเช็คชื่อให้' : `ตอบ ${x.n} จาก ${x.asked} ข้อ`}</div></span>
-          <span class="lv-st ${x.present === null || x.present || cov.has(x.id) ? 'in' : 'out'}">${x.present === null ? 'กำลังเรียน' : x.present ? '✓ ' + (x.status === 'ส' ? 'มา (สาย)' : 'มา') : cov.has(x.id) ? '✓ ชดเชยด้วยวิดีโอ' : (({ ลก: 'ลากิจ', ลป: 'ลาป่วย' })[x.status] || 'ขาด')}</span></div>`).join('') || '<div class="dim small">ยังไม่มีคาบ</div>'}</div>`;
+          <span class="lv-st ${x.present === null || x.present || cov.has(x.id) ? 'in' : 'out'}">${x.present === null ? 'กำลังเรียน' : x.present ? '✓ ' + (x.status === 'ส' ? 'มา (สาย)' : 'มา') : cov.has(x.id) ? '✓ ชดเชยด้วยวิดีโอ' : (({ ลก: 'ลากิจ', ลป: 'ลาป่วย', กก: 'กิจกรรม' })[x.status] || 'ขาด')}</span></div>`).join('') || '<div class="dim small">ยังไม่มีคาบ</div>'}</div>`;
     }).join('');
   }
   async function attendancePage() {

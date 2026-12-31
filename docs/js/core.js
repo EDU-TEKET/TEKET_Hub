@@ -3,7 +3,8 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = v => v === null || v === undefined || v === '' ? '-' : String(Math.round(Number(v) * 100) / 100);
-const PERIODS = ['ก่อนกลางภาค', 'กลางภาค', 'หลังกลางภาค', 'ปลายภาค'];
+const PERIODS = ['ก่อนกลางภาค', 'สอบกลางภาค', 'หลังกลางภาค', 'สอบปลายภาค'];
+const PARTS = { mc: 'ปรนัย', sub: 'อัตนัย' };   // ส่วนของข้อสอบ (เฉพาะสอบกลางภาค / สอบปลายภาค)
 const PERIOD_MAX = [20, 20, 30, 30];   // คะแนนเต็มแต่ละช่วง (คงที่ ตรงกับ private.period_max)
 const QUIZ_MAX = 10;                    // Quiz Live เต็ม 10 รวมทั้งหมด 110
 const clock = sec => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
@@ -119,9 +120,13 @@ const ICON = {
   home: svg('<path d="M3 11 12 3l9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>'),
   file: svg('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>'),
   calendar: svg('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
+  video: svg('<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/>'),
   quiz: svg('<path d="M14 4H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-7"/><path d="m18 3 3 3-9 9-4 1 1-4z"/>'),
+  menu: svg('<path d="M4 7h16M4 12h16M4 17h16"/>'),
+  close: svg('<path d="M6 6l12 12M18 6 6 18"/>'),
   logout: svg('<path d="M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4"/><path d="m15 8 4 4-4 4M19 12H9"/>'),
   award: svg('<circle cx="12" cy="9" r="6"/><path d="m9 14-2 7 5-3 5 3-2-7"/>'),
+  star: svg('<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>'),
   trophy: svg('<path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H4a4 4 0 0 0 4 5M16 6h4a4 4 0 0 1-4 5M12 13v4M8 21h8"/>'),
   live: svg('<circle cx="12" cy="12" r="2"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2"/>'),
   bell: svg('<path d="M6 9a6 6 0 0 1 12 0c0 6 2 7.5 2 7.5H4S6 15 6 9z"/><path d="M10 20a2 2 0 0 0 4 0"/>'),
@@ -135,20 +140,56 @@ const ICON = {
 // แถบหัวค้างบนสุด: ปุ่มของหน้า (แจ้งเตือน) → สลับโหมดสว่าง/มืด → ปุ่มท้าย (ออก)
 const Theme = {
   get: () => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
-  icon() { return this.get() === 'dark' ? ICON.sun : ICON.moon; },
+  icon() { return this.get() === 'dark' ? ICON.moon : ICON.sun; },
+  html() { return `<span class="tl">${this.get() === 'dark' ? 'มืด' : 'สว่าง'}</span>${this.icon()}`; },
   set(t) {
     document.documentElement.dataset.theme = t;
     try { localStorage.setItem('ph-theme', t); } catch (e) { /* ใช้ได้ต่อโดยไม่จำค่า */ }
-    const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = t === 'dark' ? '#131417' : '#f6f3f9';
-    $$('[data-theme-toggle]').forEach(b => { b.innerHTML = this.icon(); b.setAttribute('aria-label', t === 'dark' ? 'เปลี่ยนเป็นโหมดสว่าง' : 'เปลี่ยนเป็นโหมดมืด'); });
+    const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = t === 'dark' ? '#18202b' : '#f6f3f9';
+    $$('[data-theme-toggle]').forEach(b => { b.innerHTML = this.html(); b.setAttribute('aria-label', t === 'dark' ? 'เปลี่ยนเป็นโหมดสว่าง' : 'เปลี่ยนเป็นโหมดมืด'); });
   },
   toggle() { this.set(this.get() === 'dark' ? 'light' : 'dark'); }
 };
 document.addEventListener('click', e => { if (e.target.closest('[data-theme-toggle]')) Theme.toggle(); });
 
+// สีของเว็บ: ครูตั้งในหน้าตั้งค่า (เก็บใน settings: c_main, c_second, c_bg) ทุกคนเห็นเหมือนกัน
+// จำค่าล่าสุดไว้ในเครื่อง (ph-colors) เพื่อไม่ให้สีกระพริบตอนเปิดเว็บ ค่าต้องเป็น #rrggbb เท่านั้น
+const Colors = {
+  PRESETS: [
+    ['ค่าเดิม', '', '', ''], ['ฟ้าทะเล', '#2f80c8', '#7cc4ee', '#1f4f7a'], ['ม่วงลาเวนเดอร์', '#7c5cc4', '#c4a8ee', '#3b2a6b'],
+    ['เขียวมรกต', '#1f9d74', '#7fd8b8', '#14513f'], ['ส้มพีช', '#e0743d', '#f6b48f', '#6b3318'], ['ชมพูหวาน', '#d6457f', '#f4a6c4', '#6b1f3f']],
+  ok: v => /^#[0-9a-f]{6}$/i.test(v || ''),
+  lum(h) { const [r, g, b] = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(c => c <= .03928 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; },
+  css(c) {
+    const m = this.ok(c?.main) ? c.main : '', sc = this.ok(c?.second) ? c.second : '', bg = this.ok(c?.bg) ? c.bg : '';
+    let t = '';
+    if (m) t += `:root,:root[data-theme=dark]{--blue-strong:${m};--ring-c:${m};--on-primary:${this.lum(m) > .45 ? '#1b1b1f' : '#fff'}}
+:root[data-theme=dark] .btn.primary,:root[data-theme=dark] .nav button.on{box-shadow:0 0 16px color-mix(in srgb,${m} 38%,transparent)}
+:root .greet{color:${this.lum(m) > .45 ? '#1b1b1f' : '#fff'};background:linear-gradient(135deg,${m},color-mix(in srgb,${m} 74%,${this.lum(m) > .45 ? '#fff' : '#000'}))}
+:root .greetlink{color:inherit}
+:root[data-theme=dark] .greet{color:#fff;background:linear-gradient(135deg,color-mix(in srgb,${m} 48%,#3b3f4d),color-mix(in srgb,${m} 16%,#24252c))}
+:root[data-theme=dark] .greetlink{color:#fff}`;
+    if (sc) t += `:root,:root[data-theme=dark]{--blue:${sc};--ring-a:${sc};--ring-b:color-mix(in srgb,${sc} 55%,${m || '#4f82ad'})}`;
+    if (bg) t += `:root{--bg:color-mix(in srgb,${bg} 9%,#fff)}
+:root[data-theme=dark]{--bg:color-mix(in srgb,${bg} 30%,#0b0f16)}
+:root[data-theme=dark] body{background:radial-gradient(120% 80% at 20% 0%,color-mix(in srgb,${bg} 55%,#0b0f16) 0,color-mix(in srgb,${bg} 34%,#0b0f16) 45%,color-mix(in srgb,${bg} 20%,#06090f) 100%) fixed}`;
+    return t;
+  },
+  apply(c) {
+    let st = document.getElementById('ph-colors'); if (!st) { st = document.createElement('style'); st.id = 'ph-colors'; document.head.appendChild(st); }
+    st.textContent = this.css(c);
+  },
+  fromSettings: s => ({ main: s?.c_main, second: s?.c_second, bg: s?.c_bg }),
+  remember(c) { try { localStorage.setItem('ph-colors', JSON.stringify(c)); } catch (e) { /* ไม่จำก็ใช้ได้ */ } },
+  cached() { try { return JSON.parse(localStorage.getItem('ph-colors') || 'null'); } catch (e) { return null; } },
+  async load() {
+    try { const h = await Api.rpc('public_home'); const c = this.fromSettings(h.settings); this.apply(c); this.remember(c); } catch (e) { /* ใช้สีที่จำไว้ */ }
+  }
+};
+
 function header(title, sub, actions = '', badge = '', after = '', quiet = false) {
   const label = Theme.get() === 'dark' ? 'เปลี่ยนเป็นโหมดสว่าง' : 'เปลี่ยนเป็นโหมดมืด';
-  const theme = `<button class="round" data-theme-toggle aria-label="${label}" title="สว่าง / มืด">${Theme.icon()}</button>`;
+  const theme = `<button class="round theme-pill" data-theme-toggle aria-label="${label}" title="สว่าง / มืด">${Theme.html()}</button>`;
   $('#top').innerHTML = `<div class="bar">${title ? `<div class="logo">${badge || ICON.atom}</div>
     ${quiet ? '<div class="grow"></div>' : `<div class="grow"><b>${esc(title)}</b><small>${esc(sub)}</small></div>`}` : '<div class="grow"></div>'}${actions}${theme}${after}</div>`;
 }
@@ -157,7 +198,8 @@ const App = {
   cleanup: null,
   async render() {
     if (this.cleanup) { this.cleanup(); this.cleanup = null; }
-    $$('.scrim').forEach(s => s.remove());
+    $$('.scrim, .drawer, .drawer-scrim').forEach(s => s.remove());
+    document.body.classList.remove('drawer-open');
     document.body.classList.remove('locked');
     const [page, arg] = location.hash.replace(/^#\/?/, '').split('/');
     $('#app').className = '';
@@ -180,6 +222,8 @@ const App = {
   },
   start() {
     window.addEventListener('hashchange', () => this.render());
+    Colors.apply(Colors.cached());
+    Colors.load();
     this.render();
   }
 };

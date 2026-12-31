@@ -1,6 +1,6 @@
 // หน้าแรก (ก่อนเข้าระบบ) และหน้านักเรียน: คะแนน / แบบทดสอบ / ปฏิทิน
 const Student = (() => {
-  let data = null, alerts = [], subjectId = null, view = 'home';
+  let data = null, works = [], alerts = [], subjectId = null, view = 'home', dl = { today: '', quizzes: [] };
 
   const WEEK = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
   const isoOf = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -14,7 +14,7 @@ const Student = (() => {
     for (let d = 1; d <= new Date(y, m + 1, 0).getDate(); d++) {
       const iso = isoOf(new Date(y, m, d));
       const has = events.some(e => e.event_date === iso);
-      cells += has ? `<button type="button" class="${iso === today ? 'today' : 'ev'}" data-day="${iso}" aria-label="ดูกิจกรรมวันที่ ${d}">${d}</button>` : `<span class="${iso === today ? 'today' : ''}">${d}</span>`;
+      cells += has ? `<button type="button" class="${iso === today ? 'today' : 'ev'}${events.some(e => e.event_date === iso && e.deadline) ? ' dl' : ''}" data-day="${iso}" aria-label="ดูกิจกรรมวันที่ ${d}">${d}</button>` : `<span class="${iso === today ? 'today' : ''}">${d}</span>`;
     }
     const prefix = isoOf(month).slice(0, 7);
     const count = events.filter(e => e.event_date.startsWith(prefix)).length;
@@ -63,7 +63,7 @@ const Student = (() => {
     const m = modal(isNew ? 'ส่งคำร้องลงทะเบียนนักเรียน' : 'ขอแก้ไขข้อมูล', `<form class="form" id="rf">
       <div class="full small dim">${isNew ? 'กรอกข้อมูลให้ถูกต้อง ครูจะตรวจสอบและอนุมัติก่อน แล้วจึงเข้าสู่ระบบได้' : 'กรอกเฉพาะข้อมูลที่ถูกต้อง ครูจะตรวจสอบก่อนแก้ให้'}</div>
       ${inp('รหัสนักเรียน 5 หลัก', 'sid', v.sid || '', 'readonly')}
-      ${inp(isNew ? 'เลขบัตรประชาชน 13 หลัก' : 'เลขบัตรประชาชนที่ถูกต้อง (กรอกเมื่อข้อมูลเดิมผิดเท่านั้น)', 'cid', '', `maxlength="13" autocomplete="off" inputmode="numeric" ${isNew ? 'required minlength="13"' : ''}`)}
+      ${inp(isNew ? 'เลขบัตรประชาชน 13 หลัก' : 'เลขบัตรประชาชนที่ถูกต้อง (กรอกเมื่อข้อมูลเดิมผิดเท่านั้น)', 'cid', '', `maxlength="13" autocomplete="off" inputmode="numeric" pattern="[0-9]{13}" title="กรอกตัวเลข 13 หลัก" oninput="this.value=this.value.replace(/\\D/g,'')" ${isNew ? 'required minlength="13"' : ''}`)}
       <div><label class="f">ชั้น</label><select name="grade" required>${['ม.1','ม.2','ม.3','ม.4','ม.5','ม.6'].map(g => `<option ${g === (v.grade || 'ม.6') ? 'selected' : ''}>${g}</option>`).join('')}</select></div>
       ${inp('ห้อง', 'room', v.room || '', 'required maxlength="5" inputmode="numeric"')}
       ${inp('เลขที่', 'no', v.no ?? '', 'inputmode="numeric" maxlength="3"')}${inp('คำนำหน้า', 'prefix', v.prefix || '', 'maxlength="20" placeholder="เช่น นาย / นางสาว / ด.ช."')}
@@ -119,7 +119,7 @@ const Student = (() => {
           <div><label class="f" for="sid">เลขประจำตัวนักเรียน 5 หลัก</label>
             <input id="sid" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" required autocomplete="off"></div>
           <div><label class="f" for="cid">เลขประจำตัวประชาชน 13 หลัก</label>
-            <input id="cid" type="password" maxlength="13" minlength="13" required autocomplete="off"></div>
+            <input id="cid" type="password" inputmode="numeric" pattern="[0-9]{13}" title="กรอกตัวเลข 13 หลัก" maxlength="13" minlength="13" required autocomplete="off"></div>
           <button class="btn primary">เข้าสู่ระบบ</button>
           <a href="#/t" class="small center">สำหรับครูผู้สอน</a>
         </form>
@@ -131,6 +131,8 @@ const Student = (() => {
       </div></div>`;
     bindCalendar($('#cal'), home.posts);
     checkBox($('#reqbox'));
+    // ช่องรหัสนักเรียน/เลขบัตร รับได้เฉพาะตัวเลข (ลบตัวอักษรอื่นทิ้งทันที)
+    ['#sid', '#cid'].forEach(q => $(q).addEventListener('input', e => { const v = e.target.value.replace(/\D/g, ''); if (v !== e.target.value) e.target.value = v; }));
     $('#login').onsubmit = e => {
       e.preventDefault();
       busy($('#login button'), async () => {
@@ -143,23 +145,36 @@ const Student = (() => {
     };
   }
 
+  // กำหนดส่ง: วันนี้ตามเวลาไทยมาจากเซิร์ฟเวอร์ (ไม่เชื่อนาฬิกาเครื่อง)
+  const daysLeft = due => Math.round((Date.parse(due) - Date.parse(dl.today)) / 864e5);
+  const dueText = due => { const n = daysLeft(due); return n < 0 ? 'หมดเวลาแล้ว' : n === 0 ? 'วันนี้เป็นวันสุดท้ายของการทำงานนี้' : `วันสุดท้ายของการทำงานนี้ (เหลืออีก ${n} วัน)`; };
+  const dueBadge = (due, done) => {
+    if (!dl.today || !due) return '';
+    const n = daysLeft(due);
+    return n < 0 ? '<span class="badge bad">หมดเวลาแล้ว</span>' : done ? '' : n === 0 ? '<span class="badge warn">วันนี้วันสุดท้าย</span>' : n <= 2 ? `<span class="badge warn">เหลือ ${n} วัน</span>` : '';
+  };
+  const quizDl = id => dl.quizzes.find(x => x.id === id);
+  const subjCode = id => data.subjects.find(x => x.id === id)?.code || '';
+  const soon = () => dl.today ? data.subjects.flatMap(sj => sj.items.map(i => ({ ...i, subject_id: sj.id }))).filter(i => i.due && i.score === null && daysLeft(i.due) >= 0 && daysLeft(i.due) <= 2) : [];
+  const deadlineEvents = () => data.subjects.flatMap(sj => sj.items.filter(i => i.due).map(i => ({ id: 'dl-' + i.id, kind: 'event', deadline: true, subject_id: sj.id, event_date: i.due, title: `[${sj.code}] กำหนดส่ง: ${i.title}`, body: dueText(i.due), link: '' })));
   const subjectPosts = () => data.posts.map(p => {
     const sub = data.subjects.find(s => s.id === p.subject_id);
     return sub ? { ...p, title: `[${sub.code}] ${p.title}` } : p;
   });
-  const canDo = q => q.status === 'open' && q.questions > 0 && (q.resume || q.attempts.length < q.max_attempts);
-  // ยังไม่เคยส่งหรือค้างอยู่ = งานที่รอทำ
+  const canDo = q => q.status === 'open' && !quizDl(q.id)?.closed && q.questions > 0 && (q.resume || q.attempts.length < q.max_attempts);
+  // ยังไม่เคยส่งหรือค้างอยู่ = งานที่รอทำ (แยก แบบทดสอบ กับ วิดีโอ คนละเมนู)
+  const waitingQ = () => data.subjects.flatMap(s => s.quizzes).filter(q => canDo(q) && (q.resume || !q.attempts.length)).length;
+  const waitingV = () => data.subjects.flatMap(s => s.videos).filter(v => v.status === 'open' && !v.done).length;
   const waiting = () => data.subjects.flatMap(s => s.quizzes).filter(q => canDo(q) && (q.resume || !q.attempts.length)).length
     + data.subjects.flatMap(s => s.videos).filter(v => v.status === 'open' && !v.done).length;
   // ห้อง Quiz Live ที่ครูเปิดอยู่ (ยังไม่จบ)
   const liveOpen = () => data.subjects.flatMap(s => s.lives || []).filter(l => l.status !== 'ended').length;
 
-  // แยกเป็น 2 หมวด: วิดีโอ กับ แบบทดสอบ/งานอื่น ๆ (Quiz Live อยู่ในหน้าของตัวเอง)
-  const activities = s => {
+  // เมนู กิจกรรม = แบบทดสอบ/งานอื่น ๆ · เมนู วิดีโอ = บทเรียนวิดีโอ · Quiz Live อยู่ในหน้าของตัวเอง
+  const activities = s => s.quizzes.length ? s.quizzes.map(quizCard).join('') : '<div class="card empty">ยังไม่มีแบบทดสอบหรืองานที่เปิดให้ทำ</div>';
+  const videosView = s => {
     const vids = typeof VideoStudent !== 'undefined' ? s.videos.map(v => VideoStudent.card(v)) : [];
-    const qs = s.quizzes.map(quizCard);
-    const sec = (title, n, items) => items.length ? `<section class="act-sec stack"><h3 class="act-h">${title} <span class="small dim">(${n})</span></h3>${items.join('')}</section>` : '';
-    return sec('วิดีโอ', vids.length, vids) + sec('แบบทดสอบและงานอื่น ๆ', qs.length, qs) || '<div class="card empty">ยังไม่มีกิจกรรมที่เปิดให้ทำ</div>';
+    return vids.join('') || '<div class="card empty">ยังไม่มีวิดีโอที่เปิดให้ดู</div>';
   };
 
   function dots(got, max) {
@@ -167,14 +182,68 @@ const Student = (() => {
     return `<div class="dots" role="img" aria-label="ได้ ${num(got)} จาก ${num(max)}">${Array.from({ length: total }, (_, i) => `<i class="${i < on ? 'on' : ''}"></i>`).join('')}</div>`;
   }
 
+  const f2 = v => v === null || v === undefined ? '-' : num(v);
+  // ข้อสังเกตรายบุคคล: ใช้ถ้อยคำให้กำลังใจ เทียบกับค่าเฉลี่ยห้องเท่านั้น ไม่ตัดสินความสามารถ
+  function insight(g) {
+    const st = g.stats; if (!st || g.my === null) return '';
+    const z = Number(st.sd) > 0 ? (Number(g.my) - Number(st.mean)) / Number(st.sd) : 0;
+    return z >= 1 ? 'คะแนนส่วนนี้สูงกว่าค่าเฉลี่ยของห้องค่อนข้างมาก ทำได้ยอดเยี่ยม รักษาแนวทางนี้ไว้ได้เลย'
+      : z >= .25 ? 'คะแนนส่วนนี้สูงกว่าค่าเฉลี่ยของห้อง ทำได้ดีแล้ว'
+      : z > -.25 ? 'คะแนนส่วนนี้ใกล้เคียงค่าเฉลี่ยของห้อง'
+      : z > -1 ? 'คะแนนส่วนนี้ต่ำกว่าค่าเฉลี่ยของห้องเล็กน้อย ยังมีโอกาสเพิ่มได้อีก'
+      : 'ส่วนนี้ยังมีพื้นที่ให้พัฒนาได้อีกมาก ลองทบทวนเนื้อหาร่วมกับครูหรือเพื่อน ๆ ได้เสมอ';
+  }
+  function compareParts(groups) {
+    const mc = groups.find(g => g.part === 'mc'), sb = groups.find(g => g.part === 'sub');
+    if (!mc || !sb || mc.my === null || sb.my === null || !Number(mc.max) || !Number(sb.max)) return '';
+    const d = Number(mc.my) / Number(mc.max) * 100 - Number(sb.my) / Number(sb.max) * 100;
+    return d >= 15 ? 'ส่วนปรนัยทำได้ดีกว่าอัตนัย แนะนำให้ฝึกเขียนอธิบายเหตุผลและแสดงวิธีทำทีละขั้นให้มากขึ้น'
+      : d <= -15 ? 'ส่วนอัตนัยทำได้ดีกว่าปรนัย แนะนำให้ฝึกทำโจทย์ปรนัยให้คล่อง และตรวจทานตัวเลือกก่อนตอบ' : 'ทั้งส่วนปรนัยและอัตนัยอยู่ในระดับใกล้เคียงกัน';
+  }
+  function examBody(subject, per, on) {
+    const label = PERIODS[per.period - 1], gl = g => g.part === 'all' ? `รวม${label}` : PARTS[g.part];
+    const groups = per.groups.filter(g => per.groups.length > 1 || g.part === 'all');
+    const showParts = per.items.some(i => i.part);
+    const rows = !showParts ? per.items : per.items;
+    const itemTable = per.items.length ? `<div class="wrap"><table><thead><tr><th>รายการ</th><th class="num">เต็ม</th><th class="num">ได้</th></tr></thead><tbody>
+      ${rows.map(i => `<tr><td style="white-space:normal">${esc(i.title)}${i.part ? ` <span class="badge">${PARTS[i.part]}</span>` : ''}${i.description ? `<div class="small dim">${esc(i.description)}</div>` : ''}
+        ${i.due ? `<div class="small ${dl.today && daysLeft(i.due) < 0 ? 'dl-bad' : 'dim'}">⏰ กำหนดส่ง ${esc(thDate(i.due))}${dl.today ? ' · ' + esc(dueText(i.due)) : ''}</div>` : ''}</td>
+        <td class="num">${num(i.max)}</td><td class="num"><b>${f2(i.score)}</b></td></tr>`).join('')}
+      <tr><td><b>รวม (เต็มของช่วงนี้ ${PERIOD_MAX[per.period - 1]})</b></td><td class="num">${num(per.items.reduce((t, i) => t + Number(i.max || 0), 0))}</td><td class="num"><b>${num(per.items.reduce((t, i) => t + Number(i.score || 0), 0))}</b></td></tr></tbody></table></div>` : '<div class="empty">ครูยังไม่ได้เพิ่มรายการคะแนนช่วงนี้</div>';
+    if (!per.items.length) return itemTable;
+    const withStats = groups.filter(g => g.stats);
+    let stat = '';
+    if (!on) stat = '<div class="small dim" style="margin-top:12px">ครูยังไม่เปิดให้ดูสถิติของห้อง</div>';
+    else if (!withStats.length) stat = '<div class="small dim" style="margin-top:12px">สถิติจะแสดงเมื่อมีคะแนนของเพื่อนในห้องอย่างน้อย 3 คน</div>';
+    else {
+      const cols = withStats, m = (k, fmt = f2) => `<tr><td>${k[0]}</td>${cols.map(g => `<td class="num">${k[1](g, fmt)}</td>`).join('')}</tr>`;
+      stat = `<h4 style="margin:16px 0 8px">สถิติของห้อง ${esc(roomOf(data.student))}</h4><div class="wrap"><table class="exst"><thead><tr><th></th>${cols.map(g => `<th class="num">${esc(gl(g))}</th>`).join('')}</tr></thead><tbody>
+        ${m(['คะแนนของฉัน', (g, f) => `<b>${f(g.my)}</b>`])}${m(['คะแนนเต็ม', g => num(g.max)])}${m(['ค่าเฉลี่ย (Mean)', g => f2(g.stats.mean)])}${m(['สูงสุด (Max)', g => f2(g.stats.max)])}${m(['ต่ำสุด (Min)', g => f2(g.stats.min)])}
+        ${m(['มัธยฐาน (Median)', g => f2(g.stats.median)])}${m(['ฐานนิยม (Mode)', g => g.stats.mode ? g.stats.mode.map(num).join(', ') : 'ไม่มี'])}${m(['ส่วนเบี่ยงเบนมาตรฐาน (S.D.)', g => f2(g.stats.sd)])}
+        <tr><td>จำนวนที่นำมาคำนวณ</td>${cols.map(g => `<td class="num">${g.stats.n} คน</td>`).join('')}</tr></tbody></table></div>
+        <h4 style="margin:16px 0 8px">ข้อสังเกตสำหรับเรา</h4><div class="insight">${cols.filter(g => g.my !== null).map(g => `<div><b>${esc(gl(g))}</b> · ${esc(insight(g))}</div>`).join('')}${compareParts(groups) ? `<div>${esc(compareParts(groups))}</div>` : ''}
+        <div class="small dim">เป็นเพียงข้อสังเกตจากการเทียบกับค่าเฉลี่ยของเพื่อนในห้อง ไม่ใช่การตัดสินความสามารถ คะแนนเปลี่ยนแปลงได้เสมอเมื่อเราเตรียมตัวและฝึกฝนต่อเนื่อง</div></div>`;
+    }
+    return itemTable + stat;
+  }
+  async function examModal(subject, period) {
+    const m = modal(`คะแนน${PERIODS[period - 1]} · ${subject.code}`, '<div class="empty">กำลังโหลด…</div>');
+    try {
+      const r = await Api.rpc('student_exam', { p_token: Store.token, p_subject: subject.id });
+      const per = r.periods.find(x => x.period === period);
+      $('.dbody', m.el).innerHTML = examBody(subject, per, r.stats_on);
+    } catch (e) { $('.dbody', m.el).innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+  }
+
   function itemsModal(subject, period) {
+    if (period === 2 || period === 4) return examModal(subject, period);
     const items = subject.items.filter(i => i.period === period);
     const sum = key => items.reduce((t, i) => t + Number(i[key] || 0), 0);
     modal(`คะแนน${PERIODS[period - 1]} · ${subject.code}`, items.length ? `<div class="wrap"><table>
       <thead><tr><th>รายการ</th><th class="num">เต็ม</th><th class="num">ได้</th></tr></thead><tbody>
       ${items.map(i => `<tr><td style="white-space:normal">${esc(i.title)}
         ${i.description ? `<div class="small dim">${esc(i.description)}</div>` : ''}
-        ${i.due ? `<div class="small dim">กำหนดส่ง ${esc(thDate(i.due))}</div>` : ''}</td>
+        ${i.due ? `<div class="small ${dl.today && daysLeft(i.due) < 0 ? 'dl-bad' : dl.today && daysLeft(i.due) <= 2 && i.score === null ? 'dl-warn' : 'dim'}">⏰ กำหนดส่ง ${esc(thDate(i.due))}${dl.today ? ' · ' + esc(dueText(i.due)) : ''}</div>` : ''}</td>
         <td class="num">${num(i.max)}</td><td class="num"><b>${i.score === null ? '-' : num(i.score)}</b></td></tr>`).join('')}
       <tr><td><b>รวม (เต็มของช่วงนี้ ${PERIOD_MAX[period - 1]})</b></td><td class="num">${num(sum('max'))}</td><td class="num"><b>${num(sum('score'))}</b></td></tr>
       </tbody></table></div>` : '<div class="empty">ครูยังไม่ได้เพิ่มรายการคะแนนช่วงนี้</div>');
@@ -196,6 +265,78 @@ const Student = (() => {
   }
 
   // อันดับ Quiz Live ในห้อง: 10 อันดับแรก + อันดับของตัวเอง
+  /* ---- แบบฝึกหัด: ส่งไฟล์ PDF ให้ครูตรวจ ---- */
+  const WORK_MAX_MB = 10;
+  const readB64 = file => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => no(new Error('อ่านไฟล์ไม่ได้')); r.readAsDataURL(file); });
+  async function sendWork(a, file) {
+    if (!/\.pdf$/i.test(file.name) || (file.type && file.type !== 'application/pdf')) throw new Error('ส่งได้เฉพาะไฟล์ PDF เท่านั้น');
+    if (file.size > WORK_MAX_MB * 1024 * 1024) throw new Error(`ไฟล์ใหญ่เกิน ${WORK_MAX_MB} MB ลองบีบอัดไฟล์หรือสแกนที่ความละเอียดต่ำลง`);
+    const head = new Uint8Array(await file.slice(0, 5).arrayBuffer());
+    if (String.fromCharCode(...head) !== '%PDF-') throw new Error('ไฟล์นี้ไม่ใช่ PDF จริง (เปลี่ยนนามสกุลไม่ได้)');
+    const t = await Api.rpc('student_submit_start', { p_token: Store.token, p_assignment: a.id });
+    const r = await fetch(t.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ticket: t.ticket, data: await readB64(file) }) });
+    const j = await r.json().catch(() => ({}));
+    if (!j.ok) throw new Error(j.error || 'ส่งไฟล์ไม่สำเร็จ ลองอีกครั้ง');
+  }
+  const WSTATE = { submitted: ['รอครูตรวจ', 'warn'], checked: ['ตรวจแล้ว', 'ok'], returned: ['ครูส่งกลับให้แก้', 'bad'] };
+  function workCard(a) {
+    const m = a.mine, st = m && WSTATE[m.status];
+    const due = a.due ? (a.closed ? `<span class="badge bad">ปิดรับแล้ว (ส่งได้ถึง ${esc(a.due)})</span>` : `<span class="small dim">⏰ ส่งได้ถึง ${esc(a.due)} · ${esc(dueText(a.due))}</span>`) : (a.closed ? '<span class="badge bad">ปิดรับแล้ว</span>' : '');
+    return `<div class="card stack" data-work="${esc(a.id)}">
+      <div class="row between"><div class="grow"><b>${esc(a.title)}</b><div class="small dim">${esc(a.subject)} · ${num(a.n_items)} ข้อ${a.item_max ? ' · เต็ม ' + num(a.item_max) + ' คะแนน' : ''}</div></div>${st ? `<span class="badge ${st[1]}">${st[0]}</span>` : ''}</div>
+      ${a.description ? `<div class="small">${esc(a.description)}</div>` : ''}${due ? `<div>${due}</div>` : ''}
+      ${m ? `<div class="small dim">ไฟล์ที่ส่ง: ${esc(m.file_name || '-')} · ${esc(new Date(m.submitted_at).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' }))}</div>` : ''}
+      ${m?.status === 'checked' ? `<div class="card" style="padding:12px"><b>ได้ ${num(m.score)}${a.item_max ? ' / ' + num(a.item_max) : ''} คะแนน</b> <span class="small dim">(ถูก ${num(m.correct)} จาก ${num(a.n_items)} ข้อ)</span>
+        <div class="row" style="gap:4px;margin-top:6px">${(m.checks || []).map((c, i) => `<span class="badge ${c ? 'ok' : 'bad'}" title="ข้อ ${i + 1}">${i + 1} ${c ? '✓' : '✗'}</span>`).join('')}</div>${m.note ? `<div class="small" style="margin-top:6px">ข้อความจากครู: ${esc(m.note)}</div>` : ''}</div>` : ''}
+      ${m?.status === 'returned' && m.note ? `<div class="notice bad small">ครูให้แก้: ${esc(m.note)}</div>` : ''}
+      ${a.can_submit ? `<label class="btn ${m && m.status !== 'returned' ? '' : 'primary'}" style="justify-content:center">${m ? (m.status === 'returned' ? 'ส่งไฟล์ PDF ใหม่' : 'ส่งทับด้วยไฟล์ใหม่') : 'เลือกไฟล์ PDF แล้วส่ง'}<input type="file" accept="application/pdf,.pdf" hidden data-wfile="${esc(a.id)}"></label>
+        <div class="small dim" data-wst="${esc(a.id)}">ส่งได้เฉพาะไฟล์ PDF ไม่เกิน ${WORK_MAX_MB} MB</div>` : ''}</div>`;
+  }
+  function worksModal(subject) {
+    const mine = () => works.filter(w => w.subject_id === subject.id);
+    const m = modal(`แบบฝึกหัด · ${esc(subject.code)}`, '<div class="stack" id="wlist"></div>');
+    const paint = () => {
+      const box = $('#wlist', m.el), list = mine();
+      box.innerHTML = list.map(workCard).join('') || '<div class="card empty">ยังไม่มีแบบฝึกหัดในวิชานี้</div>';
+      $$('[data-wfile]', box).forEach(inp => inp.onchange = async () => {
+        const file = inp.files[0]; inp.value = '';
+        if (!file) return;
+        const a = list.find(x => x.id === inp.dataset.wfile), st = $(`[data-wst="${a.id}"]`, box);
+        st.textContent = 'กำลังส่งไฟล์… อย่าปิดหน้านี้'; st.className = 'small';
+        try { await sendWork(a, file); works = await Api.rpc('student_assignments', { p_token: Store.token }); toast('ส่งไฟล์เรียบร้อย รอครูตรวจ', 'ok'); paint(); redrawHome(); }
+        catch (e) { st.textContent = e.message; st.className = 'small bad'; }
+      });
+    };
+    paint();
+  }
+  const redrawHome = () => draw();
+  const workSub = s => { const l = works.filter(w => w.subject_id === s.id); const todo = l.filter(w => w.can_submit && (!w.mine || w.mine.status === 'returned')).length; return !l.length ? 'ยังไม่มีงาน' : todo ? `ต้องส่ง ${todo} งาน` : 'ส่งครบแล้ว'; };
+
+  // กรอกโค้ดรับคะแนนพิเศษ (เหมือนรหัสรับของขวัญ)
+  const BONUS_ERR = { invalid: 'โค้ดไม่ถูกต้อง ตรวจตัวสะกดอีกครั้ง', expired: 'โค้ดนี้หมดอายุแล้ว', used: 'คุณใช้โค้ดนี้ไปแล้ว', full: 'โค้ดนี้ถูกใช้ครบจำนวนแล้ว', locked: 'ใส่ผิดหลายครั้ง กรุณารอ 15 นาทีแล้วลองใหม่' };
+  function bonusModal(subject) {
+    const m = modal(`โค้ดคะแนนพิเศษ · ${esc(subject.code)}`, `<form class="stack" id="bonus">
+      <div class="small dim">ได้โค้ดจากครู? กรอกที่นี่เพื่อรับคะแนนพิเศษของวิชา ${esc(subject.name)} (โค้ดหนึ่งอันใช้ได้ครั้งเดียวต่อคน)</div>
+      <input id="bcode" maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="เช่น PHYSICS10" aria-label="โค้ดคะแนนพิเศษ" style="text-transform:uppercase;letter-spacing:.12em;font-size:20px;text-align:center" required>
+      <div id="bmsg" class="small" role="status"></div>
+      <button class="btn primary" id="bgo">รับคะแนน</button>
+      <div class="small dim">คะแนนพิเศษตอนนี้: <b>${num(subject.bonus || 0)}</b> คะแนน</div></form>`);
+    const msg = $('#bmsg', m.el);
+    setTimeout(() => $('#bcode', m.el)?.focus(), 80);
+    $('#bonus', m.el).onsubmit = e => {
+      e.preventDefault();
+      busy($('#bgo', m.el), async () => {
+        msg.textContent = ''; msg.className = 'small';
+        const r = await Api.rpc('student_redeem_code', { p_token: Store.token, p_code: $('#bcode', m.el).value.trim() });
+        if (!r.ok) { msg.className = 'small bad'; msg.textContent = BONUS_ERR[r.error] || 'ใช้โค้ดไม่ได้'; return; }
+        m.close();
+        toast(`🎉 ได้รับ +${num(r.points)} คะแนนพิเศษ${r.note ? ' · ' + r.note : ''}`, 'ok');
+        data = await Api.rpc('student_home', { p_token: Store.token });
+        draw();
+      });
+    };
+  }
+
   async function rankModal(subject) {
     const m = modal(`อันดับ Quiz · ${subject.code}`, '<div class="empty">กำลังโหลด…</div>');
     try {
@@ -225,7 +366,7 @@ const Student = (() => {
 
   function homeView(s, subjectBar = '') {
     const st = s.stats;
-    const open = s.quizzes.filter(canDo).length + s.videos.filter(v => v.status === 'open' && !v.done).length;
+    const open = s.quizzes.filter(canDo).length, openV = s.videos.filter(v => v.status === 'open' && !v.done).length;
     const pct = s.max > 0 ? Math.round(s.total * 100 / s.max) : 0;
     const stat = (icon, label, value) => `<div class="card stat">${ICON[icon]}<div class="small dim">${label}</div><div class="v">${value}</div></div>`;
     const q = s.quiz;
@@ -243,11 +384,14 @@ const Student = (() => {
           <div class="g"><div class="k">เกรดปัจจุบัน</div><div class="v">${esc(s.grade ?? '-')}</div></div>
           <div class="g"><div class="k">เกรดที่คาดว่าจะได้</div><div class="v">${esc(s.expected_grade ?? '-')}</div></div>
           <div class="small dim gnote">${s.expected_pct != null ? 'ถ้าได้อัตราเดิมต่อไป ≈ ' + num(s.expected_pct) + '%' : 'ยังไม่มีคะแนนให้คำนวณ'}${st && st.rank ? ` · อันดับในห้อง ${st.rank}/${st.of}` : ''}</div></div></div>
-      <div class="two">
+      <div class="two tl">
         ${tile('data-attendance', 'calendar', 'การมาเรียน', 'คาบที่มา / ขาด')}
         ${tile('data-docs', 'file', 'เอกสารการเรียน', `${(data.docs || []).filter(d => d.subject_id === s.id).length} รายการ`)}
         ${tile('data-rank', 'trophy', 'อันดับ Quiz', 'แข่งกับเพื่อนในห้อง')}
+        ${tile('data-works', 'file', 'แบบฝึกหัด', workSub(s))}
+        ${tile('data-bonus', 'star', 'โค้ดคะแนนพิเศษ', Number(s.bonus) > 0 ? `ได้แล้ว +${num(s.bonus)} คะแนน` : 'กรอกโค้ดรับคะแนน')}
         ${tile('data-go="quiz"', 'quiz', 'กิจกรรมที่รอทำ', open ? `${open} รายการ` : 'ไม่มีงานค้าง')}
+        ${tile('data-go="video"', 'video', 'วิดีโอที่รอดู', openV ? `${openV} รายการ` : 'ไม่มีวิดีโอค้าง')}
       </div>
       <h3 style="margin-top:6px">คะแนนแต่ละช่วง</h3>
       <div class="two">${PERIODS.map((p, i) => {
@@ -255,7 +399,7 @@ const Student = (() => {
         const got = items.filter(x => x.score !== null);
         const sum = got.reduce((t, x) => t + Number(x.score), 0), cap = PERIOD_MAX[i];
         return `<button class="card click" data-period="${i + 1}"><div class="small">${p}</div>
-          <div class="big">${got.length ? num(sum) : '-'}<span class="small dim"> / ${cap}</span></div>${dots(sum, cap)}</button>`;
+          <div class="big">${got.length ? num(sum) : '-'}<span class="small dim"> / ${cap}</span></div>${dots(sum, cap)}${(() => { const k = items.filter(x => x.due && x.score === null && dl.today && daysLeft(x.due) >= 0 && daysLeft(x.due) <= 2).length; return k ? `<div class="small dl-warn" style="margin-top:6px">⏰ ใกล้หมดเวลา ${k} รายการ</div>` : ''; })()}</button>`;
       }).join('')}
         <button class="card click" data-route="live" style="grid-column:1/-1"><div class="small">Quiz Live</div>
           <div class="big">${q ? num(q.score) : '-'}<span class="small dim"> / ${QUIZ_MAX}</span></div>${dots(q ? Number(q.score) : 0, QUIZ_MAX)}
@@ -285,10 +429,11 @@ const Student = (() => {
         <span class="badge ${done ? 'ok' : 'warn'}">ทำแล้ว ${done}/${q.max_attempts} ครั้ง</span></div>
       ${q.description ? `<div class="small dim">${esc(q.description)}</div>` : ''}
       <div class="small dim">${q.questions} ข้อ · ${num(q.points)} คะแนน</div>
+      ${quizDl(q.id) ? `<div class="small ${quizDl(q.id).closed ? 'dl-bad' : daysLeft(quizDl(q.id).due) <= 2 ? 'dl-warn' : 'dim'}">⏰ กำหนดส่ง ${esc(thDate(quizDl(q.id).due))} · ${esc(dueText(quizDl(q.id).due))}</div>` : ''}
       ${best !== null ? `<div><div class="small">ได้สูงสุด</div><div class="big">${num(best)}<span class="small dim"> / ${num(q.points)}</span></div>${dots(best, Number(q.points))}</div>` : ''}
       ${q.attempts.map(a => `<div class="item small row between"><span>ครั้งที่ ${a.no}: <b>${num(a.score)}/${num(a.max)}</b> · ใช้เวลา ${clock(a.seconds)}</span><button class="btn sm" data-review="${esc(q.id)}" data-no="${a.no}">ดูว่าผิดข้อไหน</button></div>`).join('')}
       <button class="btn primary" data-quiz="${esc(q.id)}" ${canDo(q) ? '' : 'disabled'}>
-        ${q.status !== 'open' ? 'ปิดแล้ว' : q.resume ? 'ทำต่อ' : done >= q.max_attempts ? 'ครบจำนวนครั้งแล้ว' : 'เริ่มทำ'}</button>
+        ${q.status !== 'open' ? 'ปิดแล้ว' : quizDl(q.id)?.closed ? 'หมดเวลาแล้ว' : q.resume ? 'ทำต่อ' : done >= q.max_attempts ? 'ครบจำนวนครั้งแล้ว' : 'เริ่มทำ'}</button>
     </div>`;
   }
 
@@ -301,14 +446,15 @@ const Student = (() => {
     if (view === 'news') body = `<div class="card" id="cal"></div><div class="card"><h3 style="margin-bottom:12px">ประกาศ</h3><div class="list">${newsHtml(posts)}</div></div>`;
     else if (!s) body = '<div class="card empty">ยังไม่ได้ลงทะเบียนในรายวิชาใด กรุณาแจ้งครูผู้สอน</div>';
     else if (view === 'quiz') body = `<h2 class="center">${esc(s.name)}</h2>${activities(s)}`;
+    else if (view === 'video') body = `<h2 class="center">${esc(s.name)}</h2>${videosView(s)}`;
     else body = homeView(s, `<div class="hubsub">${picker}<div class="center small dim">${esc(s.name)}${s.credit ? ' · ' + esc(s.credit) : ''}</div></div>`);
 
-    const n = waiting(), nl = liveOpen();
+    const n = waitingQ(), nv = waitingV(), nl = liveOpen();
     const navBtn = (id, icon, label, count) => `<button data-nav="${id}" class="${view === id ? 'on' : ''}" ${view === id ? 'aria-current="page"' : ''}>${ICON[icon]}${label}${count ? `<span class="count">${count}</span>` : ''}</button>`;
     const liveBtn = `<button data-route="live">${ICON.live}Quiz Live${nl ? `<span class="count">${nl}</span>` : ''}</button>`;
     $('#app').className = 'has-nav';
     $('#app').innerHTML = `<div class="stack column">${view === 'home' && s ? '' : picker}${body}</div>
-      <nav class="nav">${navBtn('news', 'calendar', 'ปฏิทิน')}${navBtn('home', 'home', 'คะแนน')}${navBtn('quiz', 'quiz', 'กิจกรรม', n)}${liveBtn}</nav>`;
+      <nav class="nav">${navBtn('news', 'calendar', 'ปฏิทิน')}${navBtn('home', 'home', 'คะแนน')}${navBtn('quiz', 'quiz', 'กิจกรรม', n)}${navBtn('video', 'video', 'วิดีโอ', nv)}${liveBtn}</nav>`;
 
     const go = v => { view = v; draw(); window.scrollTo(0, 0); };
     $$('[data-nav]').forEach(b => b.onclick = () => go(b.dataset.nav));
@@ -316,18 +462,22 @@ const Student = (() => {
     $$('[data-attendance]').forEach(b => b.onclick = () => LiveStudent.attendancePage());
     $$('[data-docs]').forEach(b => b.onclick = () => docsModal(s));
     $$('[data-rank]').forEach(b => b.onclick = () => rankModal(s));
+    $$('[data-bonus]').forEach(b => b.onclick = () => bonusModal(s));
+    $$('[data-works]').forEach(b => b.onclick = () => worksModal(s));
     $$('[data-route]').forEach(b => b.onclick = () => App.go(b.dataset.route));
     $$('[data-subject]').forEach(b => b.onclick = () => { subjectId = b.dataset.subject; draw(); });
     $$('[data-period]').forEach(b => b.onclick = () => itemsModal(s, Number(b.dataset.period)));
     $$('[data-quiz]').forEach(b => b.onclick = () => Quiz.intro(s.quizzes.find(q => q.id === b.dataset.quiz)));
     $$('[data-fixreq]').forEach(b => b.onclick = () => requestForm('fix', data.student, p => Api.rpc('student_request_fix', { p_token: Store.token, p })));
     $$('[data-review]').forEach(b => b.onclick = () => busy(b, () => reviewModal(s.quizzes.find(q => q.id === b.dataset.review), Number(b.dataset.no))));
-    if (view === 'news') bindCalendar($('#cal'), posts);
+    if (view === 'news') bindCalendar($('#cal'), [...posts, ...deadlineEvents()]);
   }
 
   async function home() {
     data = await Api.rpc('student_home', { p_token: Store.token });
     alerts = await Api.rpc('student_att_alerts', { p_token: Store.token }).catch(() => []);
+    dl = await Api.rpc('student_deadlines', { p_token: Store.token }).catch(() => ({ today: '', quizzes: [] }));
+    works = await Api.rpc('student_assignments', { p_token: Store.token }).catch(() => []);
     const u = data.student;
     if (!data.subjects.some(s => s.id === subjectId)) subjectId = data.subjects[0]?.id || null;
     document.title = data.settings.site || 'Physics Hub';
@@ -335,7 +485,8 @@ const Student = (() => {
     const newsPosts = () => data.posts.filter(p => p.kind === 'news');
     const attKey = a => a.id + ':' + a.n + '/' + a.t;
     const attSeen = () => { try { return JSON.parse(localStorage.getItem('ph-att-seen') || '[]'); } catch { return []; } };
-    const unread = () => { const seen = localStorage.getItem(seenKey) || ''; const s2 = attSeen(); return newsPosts().filter(p => p.created_at > seen).length + alerts.filter(a => !s2.includes(attKey(a))).length; };
+    const dlKey = i => 'dl:' + i.id + ':' + i.due + ':' + daysLeft(i.due);
+    const unread = () => { const seen = localStorage.getItem(seenKey) || ''; const s2 = attSeen(); return newsPosts().filter(p => p.created_at > seen).length + alerts.filter(a => !s2.includes(attKey(a))).length + soon().filter(i => !s2.includes(dlKey(i))).length; };
     const bellDot = () => { const n = unread(); return n ? `<span class="dot">${n > 9 ? '9+' : n}</span>` : ''; };
     header(fullName(u), `ชั้น ${roomOf(u)} เลขที่ ${u.no ?? '-'} · ${u.sid}`,
       `<button class="round" id="bell" aria-label="แจ้งเตือนข่าวสาร" title="ข่าวสาร">${ICON.bell}${bellDot()}</button>`,
@@ -344,10 +495,11 @@ const Student = (() => {
     $$('#top .logo img').forEach(i => { i.onerror = () => i.replaceWith(document.createTextNode(i.dataset.ch || '?')); });
     $('#bell').onclick = () => {
       const attHtml = alerts.map(a => '<div class="news-item"><div class="row between"><b>⚠️ เวลาเรียนไม่ถึง 80% · ' + esc(a.code) + ' ' + esc(a.name) + '</b><span class="badge lv-onair">' + a.pct + '%</span></div>' +
-        '<div class="small">เข้าเรียน ' + a.n + ' จาก ' + a.t + ' คาบ (ไม่ได้เข้าเรียน ' + (a.t - a.n) + ' คาบ รวมลากิจ/ลาป่วย/ขาด) · ต้องชดเชยด้วยการดูวิดีโอที่ครูเปิดให้' + (a.per ? ' (ประมาณ ' + a.per + ' นาทีต่อ 1 คาบ ชดเชยแล้ว ' + a.covered + ' คาบ)' : '') + '</div></div>').join('');
-      modal('ข่าวสาร', attHtml + (newsPosts().length ? `<div>${newsPosts().map(p => `<div class="news-item"><div class="row between"><b>${esc(p.title)}</b><span class="small dim">${esc(thDate(p.created_at))}</span></div>
+        '<div class="small">เข้าเรียน ' + a.n + ' จาก ' + a.t + ' คาบ (ไม่ได้เข้าเรียน ' + (a.t - a.n) + ' คาบ รวมลากิจ/ลาป่วย/กิจกรรม/ขาด) · ต้องชดเชยด้วยการดูวิดีโอที่ครูเปิดให้' + (a.per ? ' (ประมาณ ' + a.per + ' นาทีต่อ 1 คาบ ชดเชยแล้ว ' + a.covered + ' คาบ)' : '') + '</div></div>').join('');
+      const dlHtml = soon().map(i => '<div class="news-item"><div class="row between"><b>⏰ ใกล้หมดเวลา · [' + esc(subjCode(i.subject_id)) + '] ' + esc(i.title) + '</b></div><div class="small">กำหนดส่ง ' + esc(thDate(i.due)) + ' · ' + esc(dueText(i.due)) + '</div></div>').join('');
+      modal('ข่าวสาร', dlHtml + attHtml + (newsPosts().length ? `<div>${newsPosts().map(p => `<div class="news-item"><div class="row between"><b>${esc(p.title)}</b><span class="small dim">${esc(thDate(p.created_at))}</span></div>
         <div class="small" style="white-space:pre-line">${esc(p.body)}</div>${safeUrl(p.link) ? `<a class="small" href="${esc(p.link)}" target="_blank" rel="noopener">เปิดลิงก์</a>` : ''}</div>`).join('')}</div>` : (attHtml ? '' : '<div class="empty">ยังไม่มีข่าวสาร</div>')));
-      localStorage.setItem('ph-att-seen', JSON.stringify(alerts.map(attKey)));
+      localStorage.setItem('ph-att-seen', JSON.stringify([...alerts.map(attKey), ...soon().map(dlKey)]));
       const latest = newsPosts().map(p => p.created_at).sort().pop();
       if (latest) localStorage.setItem(seenKey, latest);
       $('#bell .dot')?.remove();
