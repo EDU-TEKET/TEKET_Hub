@@ -151,6 +151,8 @@ const Theme = {
   toggle() { this.set(this.get() === 'dark' ? 'light' : 'dark'); }
 };
 document.addEventListener('click', e => { if (e.target.closest('[data-theme-toggle]')) Theme.toggle(); });
+// รูปที่โหลดไม่ขึ้น (ลิงก์เสีย/ไม่ได้แชร์) ซ่อนกรอบทิ้ง ไม่ให้เห็นรูปแตก
+document.addEventListener('error', e => { if (e.target?.matches?.('img[data-hide-err]')) { const b = e.target.closest('.news-img'); if (b) b.style.display = 'none'; } }, true);
 
 // สีของเว็บ: ครูตั้งในหน้าตั้งค่า (เก็บใน settings: c_main, c_second, c_bg) ทุกคนเห็นเหมือนกัน
 // จำค่าล่าสุดไว้ในเครื่อง (ph-colors) เพื่อไม่ให้สีกระพริบตอนเปิดเว็บ ค่าต้องเป็น #rrggbb เท่านั้น

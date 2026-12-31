@@ -22,5 +22,7 @@ const Photo = (() => {
     });
     return { rows: [...rows].map(([sid, url]) => ({ sid, url })), bad };
   }
-  return { parse, drive };
+  // รูปประกอบประกาศ: ภาพใหญ่กว่ารูปโปรไฟล์
+  const big = u => drive(u).replace('sz=w400', 'sz=w1000');
+  return { parse, drive, big };
 })();

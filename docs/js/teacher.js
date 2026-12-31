@@ -596,12 +596,17 @@ const Teacher = (() => {
       <div><label class="f">ให้ใครเห็น</label><select name="subject_id"><option value="">ทุกคน (รวมหน้าแรก)</option>${subjectOptions(v.subject_id)}</select></div>
       ${field('หัวข้อ', 'title', v.title, 'required', true)}
       <div class="full"><label class="f">รายละเอียด</label><textarea name="body" rows="4">${esc(v.body || '')}</textarea></div>
-      ${field('วันที่ (สำหรับปฏิทิน)', 'event_date', v.event_date || '', 'type="date"')}
-      ${field('ลิงก์ (https://…)', 'link', v.link, 'type="url"')}`,
+      <div id="datebox">${field('วันที่ของกิจกรรมในปฏิทิน', 'event_date', v.event_date || '', 'type="date"')}</div>
+      ${field('ลิงก์รูปประกอบ (https://… หรือลิงก์แชร์รูปจาก Google Drive)', 'image', v.image || '', 'type="url" placeholder="ไม่ใส่ก็ได้"', true)}
+      ${field('ลิงก์ไปเว็บอื่น (https://…)', 'link', v.link, 'type="url" placeholder="ไม่ใส่ก็ได้"', true)}
+      <div class="full small dim">ประกาศทั่วไปไม่ต้องระบุวันที่ · วันที่ใช้เฉพาะ "กิจกรรมในปฏิทิน" · นักเรียนจะเห็นรูปในกรอบ และมีปุ่มเปิดลิงก์</div>`,
       values => {
-        if (values.kind === 'event' && !values.event_date) { toast('กิจกรรมต้องมีวันที่', 'bad'); return false; }
+        if (values.kind === 'event' && !values.event_date) { toast('กิจกรรมในปฏิทินต้องมีวันที่', 'bad'); return false; }
+        if (values.kind === 'news') values.event_date = '';
         return Api.rpc('teacher_save_post', { p: { ...values, id: v.id || '' } });
       });
+    const syncKind = () => { $('#datebox').style.display = $('#mf [name=kind]').value === 'event' ? '' : 'none'; };
+    $('#mf [name=kind]').addEventListener('change', syncKind); syncKind();
   }
   function postsTab(box) {
     box.innerHTML = `<div class="stack"><div><button class="btn primary" id="add">+ ประกาศ / กิจกรรม</button></div>

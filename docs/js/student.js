@@ -38,10 +38,13 @@ const Student = (() => {
     draw();
   }
 
+  // ประกาศ: รูปประกอบอยู่ในกรอบ (กดดูรูปใหญ่) + ปุ่มเปิดลิงก์ไปเว็บอื่น
+  const newsExtra = p => (safeUrl(p.image) ? `<a class="news-img" href="${esc(p.image)}" target="_blank" rel="noopener noreferrer" aria-label="เปิดดูรูปใหญ่"><img src="${esc(Photo.big(p.image))}" alt="รูปประกอบ: ${esc(p.title)}" loading="lazy" referrerpolicy="no-referrer" data-hide-err></a>` : '')
+    + (safeUrl(p.link) ? `<a class="btn sm primary news-link" href="${esc(p.link)}" target="_blank" rel="noopener noreferrer">เปิดลิงก์ ↗</a>` : '');
   const newsHtml = posts => posts.filter(p => p.kind === 'news').map(p => `<div class="item">
-      <div class="row between"><b>${esc(p.title)}</b><span class="small dim">${esc(thDate(p.created_at))}</span></div>
+      <div class="row between"><b>${esc(p.title)}</b></div>
       <div class="small" style="white-space:pre-line">${esc(p.body)}</div>
-      ${safeUrl(p.link) ? `<a class="small" href="${esc(p.link)}" target="_blank" rel="noopener">เปิดลิงก์</a>` : ''}
+      ${newsExtra(p)}
     </div>`).join('') || '<div class="dim center small">ยังไม่มีประกาศ</div>';
 
   const atomArt = `<svg viewBox="0 0 200 200" fill="none" aria-hidden="true">
@@ -497,8 +500,8 @@ const Student = (() => {
       const attHtml = alerts.map(a => '<div class="news-item"><div class="row between"><b>⚠️ เวลาเรียนไม่ถึง 80% · ' + esc(a.code) + ' ' + esc(a.name) + '</b><span class="badge lv-onair">' + a.pct + '%</span></div>' +
         '<div class="small">เข้าเรียน ' + a.n + ' จาก ' + a.t + ' คาบ (ไม่ได้เข้าเรียน ' + (a.t - a.n) + ' คาบ รวมลากิจ/ลาป่วย/กิจกรรม/ขาด) · ต้องชดเชยด้วยการดูวิดีโอที่ครูเปิดให้' + (a.per ? ' (ประมาณ ' + a.per + ' นาทีต่อ 1 คาบ ชดเชยแล้ว ' + a.covered + ' คาบ)' : '') + '</div></div>').join('');
       const dlHtml = soon().map(i => '<div class="news-item"><div class="row between"><b>⏰ ใกล้หมดเวลา · [' + esc(subjCode(i.subject_id)) + '] ' + esc(i.title) + '</b></div><div class="small">กำหนดส่ง ' + esc(thDate(i.due)) + ' · ' + esc(dueText(i.due)) + '</div></div>').join('');
-      modal('ข่าวสาร', dlHtml + attHtml + (newsPosts().length ? `<div>${newsPosts().map(p => `<div class="news-item"><div class="row between"><b>${esc(p.title)}</b><span class="small dim">${esc(thDate(p.created_at))}</span></div>
-        <div class="small" style="white-space:pre-line">${esc(p.body)}</div>${safeUrl(p.link) ? `<a class="small" href="${esc(p.link)}" target="_blank" rel="noopener">เปิดลิงก์</a>` : ''}</div>`).join('')}</div>` : (attHtml ? '' : '<div class="empty">ยังไม่มีข่าวสาร</div>')));
+      modal('ข่าวสาร', dlHtml + attHtml + (newsPosts().length ? `<div>${newsPosts().map(p => `<div class="news-item"><div class="row between"><b>${esc(p.title)}</b></div>
+        <div class="small" style="white-space:pre-line">${esc(p.body)}</div>${newsExtra(p)}</div>`).join('')}</div>` : (attHtml ? '' : '<div class="empty">ยังไม่มีข่าวสาร</div>')));
       localStorage.setItem('ph-att-seen', JSON.stringify([...alerts.map(attKey), ...soon().map(dlKey)]));
       const latest = newsPosts().map(p => p.created_at).sort().pop();
       if (latest) localStorage.setItem(seenKey, latest);
