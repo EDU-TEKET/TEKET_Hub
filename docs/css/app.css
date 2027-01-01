@@ -345,3 +345,7 @@ body:has(.hub) .bar{max-width:752px}
 :root[data-theme=dark] .art .brand-dark{display:block}
 #offline-bar{position:fixed;left:12px;right:12px;bottom:12px;z-index:400;padding:10px 14px;border-radius:14px;background:#3a3220;color:#ffe9a8;font-size:13px;text-align:center;box-shadow:0 8px 24px rgba(0,0,0,.3)}
 #offline-bar[hidden]{display:none}
+
+/* โลโก้เล็กที่แถบบน: แสดงเฉพาะตอนเปิดจากแอปที่ติดตั้ง (PWA) ใช้ผ่านเว็บเบราว์เซอร์ปกติไม่แสดง */
+.bar .logo:has(> img[alt="EduSphere"]){display:none}
+@media (display-mode: standalone),(display-mode: fullscreen),(display-mode: minimal-ui){.bar .logo:has(> img[alt="EduSphere"]){display:grid}}
