@@ -124,6 +124,7 @@ const ICON = {
   quiz: svg('<path d="M14 4H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-7"/><path d="m18 3 3 3-9 9-4 1 1-4z"/>'),
   menu: svg('<path d="M4 7h16M4 12h16M4 17h16"/>'),
   close: svg('<path d="M6 6l12 12M18 6 6 18"/>'),
+  download: svg('<path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/>'),
   logout: svg('<path d="M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4"/><path d="m15 8 4 4-4 4M19 12H9"/>'),
   award: svg('<circle cx="12" cy="9" r="6"/><path d="m9 14-2 7 5-3 5 3-2-7"/>'),
   star: svg('<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>'),
@@ -189,11 +190,37 @@ const Colors = {
   }
 };
 
+// ติดตั้งเป็นแอป (PWA): Android/คอม = ปุ่มติดตั้งของเบราว์เซอร์  iPhone/iPad = แสดงวิธีเพิ่มไปที่หน้าจอโฮม
+const Install = {
+  ev: null,
+  standalone: () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true,
+  ios: () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1),
+  can() { return !this.standalone() && (!!this.ev || this.ios()); },
+  html() { return `<button class="round" data-install aria-label="ติดตั้งแอป" title="ติดตั้งแอปไว้ที่หน้าจอ" ${this.can() ? '' : 'hidden'}>${ICON.download}</button>`; },
+  sync() { document.querySelectorAll('[data-install]').forEach(b => { b.hidden = !this.can(); }); },
+  async run() {
+    if (this.ev) { const e = this.ev; this.ev = null; e.prompt(); try { await e.userChoice; } catch (x) { /* ปิดหน้าต่างเอง */ } this.sync(); return; }
+    modal('ติดตั้งแอปไว้ที่หน้าจอโฮม', `<div class="stack"><div class="small dim">ใช้ Safari บน iPhone / iPad (ถ้าเปิดในแอปอื่น ให้กด ⋯ แล้วเลือก "เปิดใน Safari" ก่อน)</div>
+      <ol style="padding-left:20px;display:grid;gap:8px"><li>กดปุ่ม <b>แชร์</b> (สี่เหลี่ยมมีลูกศรชี้ขึ้น) ที่แถบด้านล่างหรือด้านบนของ Safari</li><li>เลื่อนลงแล้วเลือก <b>เพิ่มไปยังหน้าจอโฮม</b></li><li>กด <b>เพิ่ม</b> จะได้ไอคอน EduSphere บนหน้าจอ เปิดแล้วเต็มจอเหมือนแอป</li></ol>
+      <div class="small dim">ข้อมูลคะแนนโหลดจากเว็บทุกครั้งที่เปิด ต้องต่ออินเทอร์เน็ต</div></div>`);
+  }
+};
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); Install.ev = e; Install.sync(); });
+window.addEventListener('appinstalled', () => { Install.ev = null; Install.sync(); toast('ติดตั้งแอปเรียบร้อย', 'ok'); });
+document.addEventListener('click', e => { if (e.target.closest('[data-install]')) Install.run(); });
+// แถบแจ้งเมื่อไม่มีอินเทอร์เน็ต
+(() => {
+  const bar = () => { let b = document.getElementById('offline-bar'); if (!b) { b = document.createElement('div'); b.id = 'offline-bar'; b.setAttribute('role', 'status'); b.textContent = 'ไม่ได้ต่ออินเทอร์เน็ต · ข้อมูลคะแนนต้องต่อเน็ตถึงจะโหลดและบันทึกได้'; document.body.appendChild(b); } return b; };
+  const upd = () => { const b = bar(); b.hidden = navigator.onLine; };
+  window.addEventListener('online', upd); window.addEventListener('offline', upd);
+  document.addEventListener('DOMContentLoaded', upd);
+})();
+
 function header(title, sub, actions = '', badge = '', after = '', quiet = false) {
   const label = Theme.get() === 'dark' ? 'เปลี่ยนเป็นโหมดสว่าง' : 'เปลี่ยนเป็นโหมดมืด';
   const theme = `<button class="round theme-pill" data-theme-toggle aria-label="${label}" title="สว่าง / มืด">${Theme.html()}</button>`;
-  $('#top').innerHTML = `<div class="bar">${title ? `<div class="logo">${badge || ICON.atom}</div>
-    ${quiet ? '<div class="grow"></div>' : `<div class="grow"><b>${esc(title)}</b><small>${esc(sub)}</small></div>`}` : '<div class="grow"></div>'}${actions}${theme}${after}</div>`;
+  $('#top').innerHTML = `<div class="bar">${title ? `<div class="logo">${badge || '<img src="img/badge-96.png?v=79" alt="EduSphere">'}</div>
+    ${quiet ? '<div class="grow"></div>' : `<div class="grow"><b>${esc(title)}</b><small>${esc(sub)}</small></div>`}` : '<div class="grow"></div>'}${actions}${Install.html()}${theme}${after}</div>`;
 }
 
 const App = {

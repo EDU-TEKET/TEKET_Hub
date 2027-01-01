@@ -127,7 +127,7 @@ const Quiz = (() => {
       clearTimeout(saveTimer);
       const r = await Api.rpc('quiz_submit', { p_token: Store.token, p_attempt: run.attempt_id, p_answers: run.answers });
       stop();
-      header('Physics Hub', 'ส่งแบบทดสอบแล้ว');
+      header('EduSphere', 'ส่งแบบทดสอบแล้ว');
       $('#app').innerHTML = `<div class="card center stack" style="max-width:460px;margin:30px auto">
         <h2>บันทึกคะแนนแล้ว</h2><div class="dim">ครั้งที่ ${r.no}</div>
         ${gauge(Number(r.score), Number(r.max))}

@@ -107,13 +107,13 @@ const Student = (() => {
   async function landing() {
     const home = await Api.rpc('public_home');
     const s = home.settings;
-    document.title = s.site || 'Physics Hub';
+    document.title = s.site || 'EduSphere by TE.KET';
     header('');
     $('#app').className = '';
     $('#app').innerHTML = `<div class="split">
       <div class="stack">
-        <div class="art">${atomArt}
-          <h2>${esc(s.site || 'Physics Hub')}</h2>
+        <div class="art"><img class="brand brand-light" src="img/logo-light.jpg?v=79" alt="EduSphere by TE.KET" width="260" height="260"><img class="brand brand-dark" src="img/logo-dark.jpg?v=79" alt="" width="260" height="260">
+          <h2>${esc(s.site || 'EduSphere by TE.KET')}</h2>
           <div class="small">${esc(s.teacher)}${s.line ? ` · LINE: ${esc(s.line)}` : ''}</div>
           ${s.quote ? `<div>“${esc(s.quote)}”</div>` : ''}
         </div>
@@ -483,7 +483,7 @@ const Student = (() => {
     works = await Api.rpc('student_assignments', { p_token: Store.token }).catch(() => []);
     const u = data.student;
     if (!data.subjects.some(s => s.id === subjectId)) subjectId = data.subjects[0]?.id || null;
-    document.title = data.settings.site || 'Physics Hub';
+    document.title = data.settings.site || 'EduSphere by TE.KET';
     const seenKey = 'ph-news-seen';
     const newsPosts = () => data.posts.filter(p => p.kind === 'news');
     const attKey = a => a.id + ':' + a.n + '/' + a.t;

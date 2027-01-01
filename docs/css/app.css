@@ -337,3 +337,11 @@ body:has(.hub) .bar{max-width:752px}
 .news-img{display:block;margin:10px 0 4px;padding:8px;border-radius:18px;border:1px solid var(--line);background:var(--soft);background-image:linear-gradient(135deg,color-mix(in srgb,var(--blue) 14%,transparent),transparent 60%);text-align:center;box-shadow:inset 0 0 0 1px rgba(255,255,255,.4)}
 .news-img img{display:block;max-width:100%;max-height:260px;margin:0 auto;object-fit:contain;border-radius:12px}
 .news-link{margin-top:8px;display:inline-flex;text-decoration:none}
+
+/* EduSphere: โลโก้หน้าเข้าสู่ระบบ (สลับตามโหมดสว่าง/มืด) + แถบออฟไลน์ */
+.art .brand{display:block;width:min(260px,70%);height:auto;aspect-ratio:1;margin:0 auto 6px;border-radius:28px;box-shadow:var(--shadow)}
+.art .brand-dark{display:none}
+:root[data-theme=dark] .art .brand-light{display:none}
+:root[data-theme=dark] .art .brand-dark{display:block}
+#offline-bar{position:fixed;left:12px;right:12px;bottom:12px;z-index:400;padding:10px 14px;border-radius:14px;background:#3a3220;color:#ffe9a8;font-size:13px;text-align:center;box-shadow:0 8px 24px rgba(0,0,0,.3)}
+#offline-bar[hidden]{display:none}
