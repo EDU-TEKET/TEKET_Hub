@@ -219,7 +219,7 @@ document.addEventListener('click', e => { if (e.target.closest('[data-install]')
 function header(title, sub, actions = '', badge = '', after = '', quiet = false) {
   const label = Theme.get() === 'dark' ? 'เปลี่ยนเป็นโหมดสว่าง' : 'เปลี่ยนเป็นโหมดมืด';
   const theme = `<button class="round theme-pill" data-theme-toggle aria-label="${label}" title="สว่าง / มืด">${Theme.html()}</button>`;
-  $('#top').innerHTML = `<div class="bar">${title ? `<div class="logo">${badge || '<img src="img/badge-96.png?v=79" alt="EduSphere">'}</div>
+  $('#top').innerHTML = `<div class="bar">${title ? `<div class="logo">${badge || '<img src="img/badge-96.png?v=85" alt="EduSphere">'}</div>
     ${quiet ? '<div class="grow"></div>' : `<div class="grow"><b>${esc(title)}</b><small>${esc(sub)}</small></div>`}` : '<div class="grow"></div>'}${actions}${Install.html()}${theme}${after}</div>`;
 }
 

@@ -1,6 +1,7 @@
 // หน้าแรก (ก่อนเข้าระบบ) และหน้านักเรียน: คะแนน / แบบทดสอบ / ปฏิทิน
 const Student = (() => {
   let data = null, works = [], alerts = [], subjectId = null, view = 'home', dl = { today: '', quizzes: [] };
+  let liveNow = [], liveVer = '', liveTimer = null, visBound = false;
 
   const WEEK = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
   const isoOf = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -112,7 +113,7 @@ const Student = (() => {
     $('#app').className = '';
     $('#app').innerHTML = `<div class="split">
       <div class="stack">
-        <div class="art"><img class="brand brand-light" src="img/logo-light.jpg?v=79" alt="EduSphere by TE.KET" width="260" height="260"><img class="brand brand-dark" src="img/logo-dark.jpg?v=79" alt="" width="260" height="260">
+        <div class="art"><img class="brand brand-light" src="img/logo-light.jpg?v=85" alt="EduSphere by TE.KET" width="260" height="260"><img class="brand brand-dark" src="img/logo-dark.jpg?v=85" alt="" width="260" height="260">
           <h2>${esc(s.site || 'EduSphere by TE.KET')}</h2>
           <div class="small">${esc(s.teacher)}${s.line ? ` · LINE: ${esc(s.line)}` : ''}</div>
           ${s.quote ? `<div>“${esc(s.quote)}”</div>` : ''}
@@ -489,24 +490,85 @@ const Student = (() => {
     const attKey = a => a.id + ':' + a.n + '/' + a.t;
     const attSeen = () => { try { return JSON.parse(localStorage.getItem('ph-att-seen') || '[]'); } catch { return []; } };
     const dlKey = i => 'dl:' + i.id + ':' + i.due + ':' + daysLeft(i.due);
-    const unread = () => { const seen = localStorage.getItem(seenKey) || ''; const s2 = attSeen(); return newsPosts().filter(p => p.created_at > seen).length + alerts.filter(a => !s2.includes(attKey(a))).length + soon().filter(i => !s2.includes(dlKey(i))).length; };
+    const hidKey = 'ph-bell-hidden';
+    const hidden = () => { try { return JSON.parse(localStorage.getItem(hidKey) || '[]'); } catch { return []; } };
+    const hide = k => { const h = hidden().filter(x => x !== k); h.push(k); try { localStorage.setItem(hidKey, JSON.stringify(h.slice(-300))); } catch { /* เต็มก็ไม่เป็นไร */ } };
+    const postKey = p => 'p:' + p.id;
+    const liveKey = l => 'lv:' + l.id;
+    const vis = k => !hidden().includes(k);
+    const liveShown = () => liveNow.filter(l => vis(liveKey(l)));
+    const unread = () => { const seen = localStorage.getItem(seenKey) || ''; const s2 = attSeen();
+      return newsPosts().filter(p => vis(postKey(p)) && p.created_at > seen).length + alerts.filter(a => vis(attKey(a)) && !s2.includes(attKey(a))).length
+        + soon().filter(i => vis(dlKey(i)) && !s2.includes(dlKey(i))).length + liveShown().length; };
     const bellDot = () => { const n = unread(); return n ? `<span class="dot">${n > 9 ? '9+' : n}</span>` : ''; };
     header(fullName(u), `ชั้น ${roomOf(u)} เลขที่ ${u.no ?? '-'} · ${u.sid}`,
       `<button class="round" id="bell" aria-label="แจ้งเตือนข่าวสาร" title="ข่าวสาร">${ICON.bell}${bellDot()}</button>`,
       topAvatar(u),
       `<button class="round" id="out" aria-label="ออกจากระบบ" title="ออกจากระบบ">${ICON.logout}</button>`, true);
     $$('#top .logo img').forEach(i => { i.onerror = () => i.replaceWith(document.createTextNode(i.dataset.ch || '?')); });
-    $('#bell').onclick = () => {
-      const attHtml = alerts.map(a => '<div class="news-item"><div class="row between"><b>⚠️ เวลาเรียนไม่ถึง 80% · ' + esc(a.code) + ' ' + esc(a.name) + '</b><span class="badge lv-onair">' + a.pct + '%</span></div>' +
-        '<div class="small">เข้าเรียน ' + a.n + ' จาก ' + a.t + ' คาบ (ไม่ได้เข้าเรียน ' + (a.t - a.n) + ' คาบ รวมลากิจ/ลาป่วย/กิจกรรม/ขาด) · ต้องชดเชยด้วยการดูวิดีโอที่ครูเปิดให้' + (a.per ? ' (ประมาณ ' + a.per + ' นาทีต่อ 1 คาบ ชดเชยแล้ว ' + a.covered + ' คาบ)' : '') + '</div></div>').join('');
-      const dlHtml = soon().map(i => '<div class="news-item"><div class="row between"><b>⏰ ใกล้หมดเวลา · [' + esc(subjCode(i.subject_id)) + '] ' + esc(i.title) + '</b></div><div class="small">กำหนดส่ง ' + esc(thDate(i.due)) + ' · ' + esc(dueText(i.due)) + '</div></div>').join('');
-      modal('ข่าวสาร', dlHtml + attHtml + (newsPosts().length ? `<div>${newsPosts().map(p => `<div class="news-item"><div class="row between"><b>${esc(p.title)}</b></div>
-        <div class="small" style="white-space:pre-line">${esc(p.body)}</div>${newsExtra(p)}</div>`).join('')}</div>` : (attHtml ? '' : '<div class="empty">ยังไม่มีข่าวสาร</div>')));
+    const item = (k, inner) => `<div class="bell-it" data-k="${esc(k)}"><button class="bell-x" data-del aria-label="ลบการแจ้งเตือนนี้" title="ลบ">${ICON.close}</button>${inner}</div>`;
+    const liveAlert = l => item(liveKey(l), '<div class="news-item lv-alert"><div class="row between"><b>🔴 ครูกำลังไลฟ์ Quiz Live · ' + esc(l.title) + '</b><span class="badge lv-onair">● สด</span></div>' +
+      '<div class="small">' + esc(l.subject || '') + '</div><div style="margin-top:8px"><button class="btn primary" data-golive>เข้าห้อง</button></div></div>');
+    const openBell = () => {
+      const liveHtml = liveShown().map(liveAlert).join('');
+      const attHtml = alerts.filter(a => vis(attKey(a))).map(a => item(attKey(a), '<div class="news-item"><div class="row between"><b>⚠️ เวลาเรียนไม่ถึง 80% · ' + esc(a.code) + ' ' + esc(a.name) + '</b><span class="badge lv-onair">' + a.pct + '%</span></div>' +
+        '<div class="small">เข้าเรียน ' + a.n + ' จาก ' + a.t + ' คาบ (ไม่ได้เข้าเรียน ' + (a.t - a.n) + ' คาบ รวมลากิจ/ลาป่วย/กิจกรรม/ขาด) · ต้องชดเชยด้วยการดูวิดีโอที่ครูเปิดให้' + (a.per ? ' (ประมาณ ' + a.per + ' นาทีต่อ 1 คาบ ชดเชยแล้ว ' + a.covered + ' คาบ)' : '') + '</div></div>')).join('');
+      const dlHtml = soon().filter(i => vis(dlKey(i))).map(i => item(dlKey(i), '<div class="news-item"><div class="row between"><b>⏰ ใกล้หมดเวลา · [' + esc(subjCode(i.subject_id)) + '] ' + esc(i.title) + '</b></div><div class="small">กำหนดส่ง ' + esc(thDate(i.due)) + ' · ' + esc(dueText(i.due)) + '</div></div>')).join('');
+      const posts = newsPosts().filter(p => vis(postKey(p)));
+      const newsHtml2 = posts.map(p => item(postKey(p), `<div class="news-item"><div class="row between"><b>${esc(p.title)}</b></div>
+        <div class="small" style="white-space:pre-line">${esc(p.body)}</div>${newsExtra(p)}</div>`)).join('');
+      const any = liveHtml || dlHtml || attHtml || newsHtml2;
+      const dlg = modal('ข่าวสาร', liveHtml + dlHtml + attHtml + newsHtml2 + (any ? '<div class="small dim center" style="margin-top:10px">กดค้างที่รายการ (หรือกดปุ่ม ✕) เพื่อลบออกจากการแจ้งเตือน</div>' : '<div class="empty">ยังไม่มีข่าวสาร</div>'));
       localStorage.setItem('ph-att-seen', JSON.stringify([...alerts.map(attKey), ...soon().map(dlKey)]));
       const latest = newsPosts().map(p => p.created_at).sort().pop();
       if (latest) localStorage.setItem(seenKey, latest);
+      liveNow.forEach(l => { sessionStorage.setItem('ph-live-seen', JSON.stringify([...new Set([...JSON.parse(sessionStorage.getItem('ph-live-seen') || '[]'), l.id])])); });
+      liveBanner();
       $('#bell .dot')?.remove();
+      // ลบ: กดปุ่ม ✕ หรือกดค้างที่รายการ
+      const drop = el => { hide(el.dataset.k); el.classList.add('gone'); setTimeout(() => el.remove(), 200); liveBanner(); };
+      document.querySelectorAll('.bell-it').forEach(el => {
+        el.querySelector('[data-del]').onclick = () => drop(el);
+        el.querySelector('[data-golive]')?.addEventListener('click', () => { dlg.close(); App.go('live'); });
+        let t = null, moved = false, x0 = 0, y0 = 0;
+        const clear = () => { clearTimeout(t); t = null; el.classList.remove('pressing'); };
+        el.addEventListener('pointerdown', e => { if (e.target.closest('button,a')) return; moved = false; x0 = e.clientX; y0 = e.clientY; el.classList.add('pressing'); t = setTimeout(() => { t = null; if (!moved) { if (navigator.vibrate) navigator.vibrate(20); drop(el); } }, 650); });
+        el.addEventListener('pointermove', e => { if (Math.abs(e.clientX - x0) > 8 || Math.abs(e.clientY - y0) > 8) { moved = true; clear(); } });
+        ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => el.addEventListener(ev, clear));
+        el.addEventListener('contextmenu', e => e.preventDefault());
+      });
     };
+    $('#bell').onclick = openBell;
+    // แจ้งเตือนสีแดงเมื่อครูเปิดไลฟ์ Quiz Live: ถามเซิร์ฟเวอร์เบา ๆ ทุก 30 วินาที (ส่งแค่เวอร์ชัน ถ้าไม่เปลี่ยนจะตอบสั้นมาก)
+    const liveSeen = () => { try { return JSON.parse(sessionStorage.getItem('ph-live-seen') || '[]'); } catch { return []; } };
+    function liveBanner() {
+      document.getElementById('live-alert')?.remove();
+      const fresh = liveShown().filter(l => !liveSeen().includes(l.id));
+      const dot = () => { const bt = $('#bell'); if (!bt) return; bt.querySelector('.dot')?.remove(); const h = bellDot(); if (h) bt.insertAdjacentHTML('beforeend', h); };
+      dot();
+      if (!fresh.length) return;
+      const l = fresh[0];
+      const el = document.createElement('div');
+      el.id = 'live-alert'; el.setAttribute('role', 'alert');
+      el.innerHTML = '<span class="lv-ping" aria-hidden="true"></span><div class="grow"><b>🔴 ครูกำลังไลฟ์ Quiz Live</b><small>' + esc(l.title) + (l.subject ? ' · ' + esc(l.subject) : '') + '</small></div><button class="btn" data-join>เข้าห้อง</button><button class="lv-x" data-x aria-label="ปิด">' + ICON.close + '</button>';
+      document.body.appendChild(el);
+      el.querySelector('[data-join]').onclick = () => { el.remove(); App.go('live'); };
+      el.querySelector('[data-x]').onclick = () => { sessionStorage.setItem('ph-live-seen', JSON.stringify([...liveSeen(), ...fresh.map(x => x.id)])); liveBanner(); };
+    }
+    async function livePoll() {
+      clearTimeout(liveTimer);
+      if (!document.getElementById('bell')) { document.getElementById('live-alert')?.remove(); return; }   // ออกจากหน้านักเรียนแล้ว
+      try {
+        if (!document.hidden && Store.token) {
+          const r = await Api.rpc('live_find', { p_token: Store.token, p_known: liveVer, p_quiz: false });
+          if (!r.same) { liveVer = r.v; liveNow = r.sessions || []; liveBanner(); }
+        }
+      } catch (e) { /* ครั้งหน้าลองใหม่ */ }
+      liveTimer = setTimeout(livePoll, 30000);
+    }
+    liveNow = []; liveVer = '';
+    livePoll();
+    if (!visBound) { visBound = true; document.addEventListener('visibilitychange', () => { if (!document.hidden && document.getElementById('bell')) livePoll(); }); }
     $('#out').onclick = () => busy($('#out'), async () => {
       await Api.rpc('student_logout', { p_token: Store.token });
       Store.token = null; subjectId = null; view = 'home';
