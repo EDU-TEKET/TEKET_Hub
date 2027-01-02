@@ -281,6 +281,8 @@ const LiveTeacher = (() => {
           <div class="row lv-center"><button class="btn primary" data-act="xlsx">รายงานท้ายคาบ (Excel)</button><button class="btn" data-act="csv">CSV</button></div></div>`;
       }
       const types = Object.entries(TYPES).map(([v, l]) => `<button class="lv-tbtn ${x.type === v ? 'on' : ''}" data-type="${v}">${l}</button>`).join('');
+      const scaleBox = x.type === 'scale' ? `<div class="row lv-center lv-scalebox"><span class="small dim">ระดับคะแนน 1 ถึง</span>${[3, 4, 5, 6, 7, 10].map(v => `<button class="btn sm ${x.max === v ? 'primary' : ''}" data-scale="${v}" ${s.state === 'open' ? 'disabled' : ''}>${v}</button>`).join('')}
+        <input type="number" id="lv-smax" min="2" max="11" value="${x.max}" aria-label="ระดับสูงสุด" style="width:70px" ${s.state === 'open' ? 'disabled' : ''}><button class="btn sm" data-scale="custom" ${s.state === 'open' ? 'disabled' : ''}>ตั้งค่า</button></div>` : '';
       const main = s.state === 'open'
         ? '<button class="btn primary lv-big" data-act="reveal">⏹ ปิดรับคำตอบ & เฉลยผล</button>'
         : s.state === 'revealed' ? '<button class="btn lv-big" data-act="reopen">เปิดให้ตอบอีกครั้ง</button>'
@@ -292,6 +294,7 @@ const LiveTeacher = (() => {
       return `<div class="card stack lv-qcard">
         <div class="row between"><b>ข้อ ${s.current} / ${s.questions.length}</b>${badge}</div>
         <div class="lv-types" role="group" aria-label="ชนิดคำตอบ">${types}</div>
+        ${scaleBox}
         <div class="lv-timer ${s.state === 'open' ? '' : 'idle'}" id="lv-time" role="timer"></div>
         ${timeBtns}
         <div class="row lv-center"><span class="small dim">ตั้งเวลา</span>${presets}</div>
@@ -375,7 +378,7 @@ const LiveTeacher = (() => {
       bindSound(part('head'));
       paint('roster', version + rosterOpen + rosterMode, rosterHtml());
       paint('qbar', JSON.stringify([s.current, s.questions.length, s.opened, data.qcounts, s.status]), qbarHtml());
-      paint('ctl', JSON.stringify([s.current, s.state, s.status, s.speed, s.opened, x.type, x.seconds, nextSecs, autoReveal, s.end_at === null]), ctlHtml());
+      paint('ctl', JSON.stringify([s.current, s.state, s.status, s.speed, s.opened, x.type, x.max, x.seconds, nextSecs, autoReveal, s.end_at === null]), ctlHtml());
       paint('key', sig + s.status, keyHtml());
       paint('panel', version + liveBars + s.state, panelHtml());
       paint('groups', version, groupsHtml());
@@ -438,6 +441,14 @@ const LiveTeacher = (() => {
         const n = data.qcounts[data.session.current] || 0;
         if (n && !await ask(`เปลี่ยนชนิดคำตอบ จะล้างเฉลยและคำตอบของนักเรียน ${n} คนในข้อนี้`, { ok: 'เปลี่ยนและล้าง', danger: true })) return;
         return act('type', { type: d.type });
+      }
+      if (d.scale) {
+        const v = d.scale === 'custom' ? Number(document.getElementById('lv-smax').value) : Number(d.scale);
+        if (!Number.isInteger(v) || v < 2 || v > 11) return toast('ระดับสูงสุดต้องเป็นเลข 2–11', 'bad');
+        if (v === q().max) return;
+        const n = data.qcounts[data.session.current] || 0;
+        if (n && !await ask(`ปรับช่วงคะแนน จะล้างคำตอบของนักเรียน ${n} คนในข้อนี้`, { ok: 'ปรับและล้างคำตอบ', danger: true })) return;
+        return act('scale', { max: v });
       }
       if (d.add !== undefined) return act('time', { add: Number(d.add) });
       if (d.preset !== undefined) {

@@ -1,7 +1,13 @@
 // ฝั่งครู: สมุดคะแนน นักเรียน รายวิชา ข่าว/ปฏิทิน ตั้งค่า (แบบทดสอบอยู่ใน editor.js)
 const Teacher = (() => {
-  const TABS = [['scores', 'สมุดคะแนน'], ['work', 'แบบฝึกหัด'], ['quizzes', 'แบบทดสอบ'], ['videos', 'วิดีโอควิซ'], ['live', 'ควิซสด'], ['attend', 'เช็คชื่อ'], ['students', 'นักเรียน'], ['requests', 'คำร้อง'], ['docs', 'เอกสาร'], ['bonus', 'คะแนนพิเศษ'], ['subjects', 'รายวิชา'], ['posts', 'ข่าว / ปฏิทิน'], ['settings', 'ตั้งค่า']];
+  const TABS = [['scores', 'สมุดคะแนน'], ['work', 'แบบฝึกหัด'], ['quizzes', 'แบบทดสอบ'], ['videos', 'วิดีโอควิซ'], ['live', 'ควิซสด'], ['attend', 'เช็คชื่อ'], ['students', 'นักเรียน'], ['requests', 'คำร้อง'], ['docs', 'เอกสาร'], ['media', 'คลังสื่อ'], ['bonus', 'คะแนนพิเศษ'], ['subjects', 'รายวิชา'], ['posts', 'ข่าว / ปฏิทิน'], ['settings', 'ตั้งค่า']];
   let db = null, tab = 'scores', subjectId = '', room = '', reqCount = 0;
+  let workWait = 0, workTimer = 0;
+  const setWorkBadge = () => { document.querySelectorAll('[data-tab=work]').forEach(b => b.innerHTML = 'แบบฝึกหัด' + (workWait ? ` <span class="badge warn" title="งานรอตรวจ">รอตรวจ ${workWait}</span>` : '')); };
+  const pollWork = async () => {
+    if (document.hidden || !document.querySelector('[data-tab=work]')) return;
+    try { const l = await Api.rpc('teacher_work_waiting'); const n = l.reduce((t, x) => t + Number(x.waiting), 0); if (n !== workWait) { workWait = n; setWorkBadge(); } } catch (e) { /* ไม่เป็นไร ลองใหม่รอบหน้า */ }
+  };
   const setReqBadge = () => { document.querySelectorAll('[data-tab=requests]').forEach(b => b.innerHTML = 'คำร้อง' + (reqCount ? ` <span class="badge warn">${reqCount}</span>` : ''));};
 
   const load = async () => {
@@ -128,7 +134,7 @@ const Teacher = (() => {
       </div>
       <div class="small dim no-print">ตัวเลขสีฟ้า = คะแนนอัตโนมัติจากแบบทดสอบ พิมพ์ทับได้ ลบออกจะกลับไปใช้อัตโนมัติ · กดหัวคอลัมน์เพื่อแก้รายการ</div>
       <div class="small no-print">คะแนนที่วางแผนไว้ในแต่ละช่วง (เต็มตายตัว): ${plan} · Quiz Live <b>10</b> (คะแนนเสริม) · แสดงให้นักเรียนเต็ม <b>100</b> รวมได้ถึง 110</div>
-      <div class="wrap"><table><thead><tr><th class="num">เลขที่</th><th class="sticky">ชื่อ</th><th>ห้อง</th>
+      <div class="wrap scorewrap"><table><thead><tr><th class="num">เลขที่</th><th class="sticky">ชื่อ</th><th>ห้อง</th>
         ${items.map(i => `<th class="num"><button class="btn sm" data-item="${esc(i.id)}">${esc(i.title)}<br><span class="small dim">${PERIODS[i.period - 1]} · ${num(i.max_score)}${i.visible ? '' : ' · ซ่อน'}</span></button></th>`).join('')}
         <th class="num">Quiz Live<br><span class="small dim">เต็ม 10</span></th><th class="num">รวม<br><span class="small dim">เต็ม 100 (+10)</span></th></tr></thead><tbody>
         ${list.map(s => `<tr><td class="num">${esc(s.no ?? '')}</td><td class="sticky">${esc(fullName(s))}<div class="small dim">${esc(s.sid)}</div></td><td>${esc(roomOf(s))}</td>
@@ -386,8 +392,9 @@ const Teacher = (() => {
         <div class="row between"><h3>${esc(a.title)}</h3>${a.open ? '<span class="badge ok">เปิดรับ</span>' : '<span class="badge warn">ปิดรับ</span>'}</div>
         <div class="small dim">${num(a.n_items)} ข้อ · ${a.item_title ? 'โยง: ' + esc(a.item_title) + ' (เต็ม ' + num(a.item_max) + ')' : 'ไม่ได้โยงกับรายการคะแนน'}${a.due ? ' · ส่งได้ถึง ' + esc(a.due) : ''}</div>
         <div><span class="badge">ส่งแล้ว ${num(a.submitted)} / ${num(a.enrolled)}</span> <span class="badge ok">ตรวจแล้ว ${num(a.checked)}</span>${Number(a.submitted) - Number(a.checked) - Number(a.returned) > 0 ? ` <span class="badge warn">รอตรวจ ${num(Number(a.submitted) - Number(a.checked) - Number(a.returned))}</span>` : ''}${Number(a.returned) ? ` <span class="badge bad">ส่งกลับ ${num(a.returned)}</span>` : ''}</div>
-        <div class="row"><button class="btn primary sm" data-grade="${esc(a.id)}">ตรวจงาน</button><button class="btn sm" data-edit="${esc(a.id)}">แก้ไข</button><button class="btn red sm" data-del="${esc(a.id)}">ลบ</button></div></div>`).join('') || '<div class="card empty">ยังไม่มีแบบฝึกหัดในวิชานี้ กด "+ สร้างแบบฝึกหัด"</div>'}</div></div>`;
+        <div class="row"><button class="btn primary sm" data-grade="${esc(a.id)}">ตรวจงาน</button><button class="btn sm" data-edit="${esc(a.id)}">แก้ไข</button><button class="btn red sm" data-del="${esc(a.id)}">ลบ</button>${a.open && Number(a.missing) > 0 ? `<button class="btn sm" data-nudge="${esc(a.id)}" title="แจ้งเตือนเฉพาะคนที่ยังไม่ส่ง">แจ้งคนที่ยังไม่ส่ง (${num(a.missing)})</button>` : ''}</div></div>`).join('') || '<div class="card empty">ยังไม่มีแบบฝึกหัดในวิชานี้ กด "+ สร้างแบบฝึกหัด"</div>'}</div></div>`;
     $('#sub', box).onchange = e => { subjectId = e.target.value; draw(); };
+    $$('[data-nudge]', box).forEach(b => b.onclick = () => busy(b, async () => { const r = await Api.rpc('teacher_nudge_assignment', { p_id: b.dataset.nudge }); toast(`แจ้งเตือน ${num(r.missing)} คนที่ยังไม่ส่งแล้ว`, 'ok'); draw(); }));
     $('#adrv', box)?.addEventListener('click', () => driveSetup(() => draw()));
     const form = a => {
       const x = a || { n_items: 5, open: true };
@@ -543,6 +550,118 @@ const Teacher = (() => {
     $$('[data-del]', box).forEach(b => b.onclick = () => remove('doc', b.dataset.del, 'ลบเอกสารนี้ นักเรียนจะไม่เห็นอีก'));
   }
 
+  /* ---------------- คลังสื่อ (ไม่เก็บคะแนน) ---------------- */
+  const MKIND = { lesson: 'ใบความรู้', exercise: 'แบบฝึกหัดเพิ่มเติม', sim: 'สื่อจำลอง' };
+  async function mediaForm(m, box) {
+    const v = m ? { ...(await Api.rpc('teacher_media_get', { p_id: m.id })) } : { subject_id: subjectId, kind: 'lesson', visible: true };
+    formModal(m ? 'แก้สื่อ' : 'เพิ่มสื่อ', `
+      <div><label class="f">หมวด</label><select name="kind">${Object.entries(MKIND).map(([k, l]) => `<option value="${k}" ${v.kind === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div><label class="f">รายวิชา</label><select name="subject_id">${subjectOptions(v.subject_id)}</select></div>
+      ${field('ชื่อสื่อ', 'title', v.title, 'required maxlength="200"', true)}
+      <div class="full"><label class="f">รายละเอียด</label><textarea name="description" rows="2" maxlength="1000">${esc(v.description || '')}</textarea></div>
+      <div class="full"><label class="f">วิธีใช้</label><textarea name="howto" rows="2" maxlength="1000" placeholder="เช่น ลากแถบเลื่อนเพื่อเปลี่ยนค่า แล้วดูกราฟ">${esc(v.howto || '')}</textarea></div>
+      ${field('ลิงก์ไฟล์ (https://… เช่น ลิงก์ PDF ใน Drive) — ถ้าเป็นสื่อจำลองที่วางโค้ด เว้นว่างได้', 'url', v.url || '', 'type="url" placeholder="https://drive.google.com/file/d/…"', true)}
+      <div class="full" id="codebox"><label class="f">โค้ดสื่อจำลอง (HTML ไฟล์เดียว วางได้เลย)</label><textarea name="code" rows="8" spellcheck="false" style="font-family:monospace;font-size:13px" placeholder="<!DOCTYPE html>…">${esc(v.code || '')}</textarea>
+        <div class="small dim">รันในกรอบแยกที่ปลอดภัย (ไม่อ่านข้อมูลเข้าระบบของเว็บได้) · ขนาดไม่เกิน 400,000 ตัวอักษร</div></div>
+      <label class="check full"><input type="checkbox" name="visible" ${v.visible === false ? '' : 'checked'}> เปิดให้นักเรียนเห็น</label>`,
+      async values => {
+        if (!values.url.trim() && !values.code.trim()) { toast('ใส่ลิงก์ไฟล์ หรือวางโค้ดสื่อจำลองอย่างใดอย่างหนึ่ง', 'bad'); return false; }
+        await Api.rpc('teacher_save_media', { p: { ...values, id: v.id || '' } });
+        subjectId = values.subject_id;
+        draw();
+      }, { wide: true });
+  }
+  async function mediaTab(box) {
+    if (!subjectId) { box.innerHTML = '<div class="card empty">ยังไม่มีรายวิชา ไปที่แท็บ "รายวิชา" เพื่อเพิ่ม</div>'; return; }
+    if (driveCfg === undefined) driveCfg = await Api.rpc('teacher_drive_get').catch(() => null);
+    const list = await Api.rpc('teacher_media_list', { p_subject: subjectId });
+    box.innerHTML = `<div class="stack"><div class="row">
+        <select id="sub" style="width:auto;max-width:100%" aria-label="รายวิชา">${subjectOptions(subjectId)}</select>
+        <button class="btn primary" id="msim">+ สื่อจำลอง (วางโค้ด)</button><button class="btn" id="mlink">+ เพิ่มลิงก์ไฟล์</button>
+        <button class="btn sm" id="dv-set">${driveCfg ? 'ตั้งค่า Google Drive ✓' : 'ตั้งค่า Google Drive'}</button></div>
+      <div class="row"><label class="f" style="margin:0">ไฟล์ที่ลากวางเป็นหมวด</label><select id="mk" style="width:auto">${Object.entries(MKIND).filter(([k]) => k !== 'sim').map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></div>
+      <label class="dropzone" id="drop"><input type="file" id="pick" multiple hidden><b>ลากไฟล์ PDF มาวางที่นี่</b> หรือกดเพื่อเลือกไฟล์<div class="small dim">ไปอยู่ใน Google Drive ของคุณ (ไม่เกิน ${MAX_MB} MB) · วางแล้วกด "แก้" เพื่อเติมรายละเอียด วิธีใช้</div><div class="small" id="drop-st"></div></label>
+      <div class="small dim">สื่อในคลังนี้ไม่เก็บคะแนน นักเรียนเปิดดู/เล่นได้อิสระ เห็นเฉพาะวิชาที่ลงทะเบียน</div>
+      <div class="grid">${list.map(m => `<div class="card stack" ${m.visible ? '' : 'style="opacity:.7"'}><div class="row between"><h3>${esc(m.title)}</h3><span class="badge ${m.visible ? 'ok' : 'warn'}">${m.visible ? 'นักเรียนเห็น' : 'ซ่อนอยู่'}</span></div>
+        <div><span class="badge">${MKIND[m.kind]}</span></div>
+        ${m.description ? `<div class="small">${esc(m.description)}</div>` : ''}${m.howto ? `<div class="small dim">วิธีใช้: ${esc(m.howto)}</div>` : ''}
+        ${m.url ? `<a class="small" href="${esc(m.url)}" target="_blank" rel="noopener noreferrer" style="word-break:break-all">${esc(m.url)}</a>` : ''}
+        <div class="row"><button class="btn sm ${m.visible ? '' : 'green'}" data-vis="${esc(m.id)}">${m.visible ? 'ซ่อนจากนักเรียน' : 'เปิดให้นักเรียนเห็น'}</button><button class="btn sm" data-edit="${esc(m.id)}">แก้</button><button class="btn red sm" data-del="${esc(m.id)}">ลบ</button></div></div>`).join('')
+        || '<div class="card empty">ยังไม่มีสื่อในวิชานี้</div>'}</div></div>`;
+    $('#sub', box).onchange = e => { subjectId = e.target.value; draw(); };
+    $('#msim', box).onclick = () => mediaForm(null, box).then(() => { const k = $('#mf [name=kind]'); if (k) k.value = 'sim'; });
+    $('#mlink', box).onclick = () => mediaForm(null, box);
+    $('#dv-set', box).onclick = () => driveSetup(() => draw());
+    $$('[data-edit]', box).forEach(b => b.onclick = () => mediaForm(list.find(x => x.id === b.dataset.edit), box));
+    $$('[data-del]', box).forEach(b => b.onclick = async () => {
+      if (!await ask('ลบสื่อนี้ นักเรียนจะไม่เห็นอีก', { ok: 'ลบ', danger: true })) return;
+      busy(b, async () => { await Api.rpc('teacher_delete_media', { p_id: b.dataset.del }); toast('ลบแล้ว', 'ok'); draw(); });
+    });
+    $$('[data-vis]', box).forEach(b => b.onclick = () => busy(b, async () => {
+      const m = await Api.rpc('teacher_media_get', { p_id: b.dataset.vis });
+      await Api.rpc('teacher_save_media', { p: { ...m, visible: !m.visible } }); draw();
+    }));
+    const drop = $('#drop', box), st = $('#drop-st', box);
+    const take = async files => {
+      files = [...files]; if (!files.length) return;
+      if (!driveCfg) return driveSetup(() => take(files));
+      const sub = db.subjects.find(s => s.id === subjectId); let ok = 0;
+      for (const f of files) {
+        st.textContent = `กำลังอัปโหลด ${f.name} …`;
+        try {
+          if (f.size > MAX_MB * 1024 * 1024) throw new Error(`ไฟล์ใหญ่เกิน ${MAX_MB} MB (ไฟล์ใหญ่ให้อัปโหลดใน Drive เองแล้ววางลิงก์)`);
+          const body = JSON.stringify({ secret: driveCfg.secret, name: f.name, mime: f.type, folder: `${sub?.code || ''} ${sub?.name || ''}`.trim(), data: await toBase64(f) });
+          const r = await fetch(driveCfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body });
+          const j = await r.json(); if (!j.ok) throw new Error(j.error || 'อัปโหลดไม่สำเร็จ');
+          await Api.rpc('teacher_save_media', { p: { subject_id: subjectId, kind: $('#mk', box).value, title: f.name.replace(/\.[^.]+$/, ''), url: j.url, visible: true } });
+          ok++;
+        } catch (e) { toast(`${f.name}: ${e.message}`, 'bad'); }
+      }
+      st.textContent = '';
+      if (ok) { toast(`อัปโหลด ${ok} ไฟล์แล้ว`, 'ok'); draw(); }
+    };
+    ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+    drop.addEventListener('drop', e => take(e.dataTransfer.files));
+    $('#pick', box).onchange = e => { take(e.target.files); e.target.value = ''; };
+  }
+
+  /* ---------------- ข้อมูลครู + ตารางสอน (ตั้งค่า) ---------------- */
+  async function profileCard(box) {
+    let pr;
+    try { pr = await Api.rpc('teacher_profile_get'); } catch (e) { box.innerHTML = ''; return; }
+    pr = pr || {};
+    const grid = {}; (pr.schedule || []).forEach(x => { grid[x.d + '-' + x.p] = { s: x.s, r: x.r }; });
+    let day = 1;
+    box.innerHTML = `<form class="card form" id="prof" style="max-width:640px;margin-top:14px">
+      <div class="full"><b>ข้อมูลครู (นักเรียนกดปุ่ม "ข้อมูลครู" เพื่อดู)</b></div>
+      ${field('ลิงก์รูปครู (https://…)', 'photo', pr.photo || '', 'type="url" placeholder="ไม่ใส่ก็ได้"', true)}
+      ${field('LINE OA (https://lin.ee/… หรือ https://line.me/…)', 'line_oa', pr.line_oa || '', 'type="url" placeholder="ช่องทางติดต่อทางการ"', true)}
+      ${field('เบอร์โทร', 'phone', pr.phone || '', 'maxlength="30"')}${field('อีเมล', 'email', pr.email || '', 'maxlength="100"')}
+      ${field('ห้องพักครู / ที่พบครู', 'office', pr.office || '', 'maxlength="100"', true)}
+      <div class="full"><label class="f">เกี่ยวกับครู</label><textarea name="about" rows="2" maxlength="500">${esc(pr.about || '')}</textarea></div>
+      <div class="full"><b>ตารางสอน</b><div class="small dim">คาบ 1 เริ่ม 08:30 คาบละ 50 นาที · คาบ 9 เริ่ม 16:00 · ช่องที่ไม่ได้สอนเว้นว่าง (ไม่มีพักกลางวันตายตัว)</div>
+        <div class="row" id="days" style="margin:8px 0">${PERIOD_DAYS.map((d, i) => `<button type="button" class="btn sm" data-day="${i + 1}">${d}</button>`).join('')}</div>
+        <div id="prows" class="stack"></div></div>
+      <div class="full"><button class="btn primary" id="psave">บันทึกข้อมูลครูและตารางสอน</button></div></form>`;
+    const form = $('#prof', box);
+    const keep = () => $$('[data-cell]', form).forEach(i => { const [d, p, k] = i.dataset.cell.split('-'); const key = d + '-' + p; (grid[key] = grid[key] || { s: '', r: '' })[k] = i.value; });
+    const drawDay = () => {
+      $$('[data-day]', form).forEach(b => b.classList.toggle('primary', Number(b.dataset.day) === day));
+      $('#prows', form).innerHTML = Array.from({ length: 9 }, (_, i) => i + 1).map(p => { const g = grid[day + '-' + p] || { s: '', r: '' };
+        return `<div class="row" style="gap:6px;align-items:center"><span class="small" style="width:92px;flex:none"><b>คาบ ${p}</b><br><span class="dim">${periodText(p)}</span></span>
+          <input data-cell="${day}-${p}-s" value="${esc(g.s)}" placeholder="วิชา / ห้องเรียนที่สอน เช่น ฟิสิกส์ ม.6/1" maxlength="80" style="flex:2;min-width:0"><input data-cell="${day}-${p}-r" value="${esc(g.r)}" placeholder="ห้อง" maxlength="40" style="flex:1;min-width:0"></div>`; }).join('');
+    };
+    $$('[data-day]', form).forEach(b => b.onclick = () => { keep(); day = Number(b.dataset.day); drawDay(); });
+    drawDay();
+    form.onsubmit = e => {
+      e.preventDefault(); keep();
+      const schedule = Object.entries(grid).filter(([, g]) => (g.s || '').trim() || (g.r || '').trim()).map(([k, g]) => ({ d: Number(k.split('-')[0]), p: Number(k.split('-')[1]), s: g.s, r: g.r }));
+      const v = {}; ['photo', 'line_oa', 'phone', 'email', 'office', 'about'].forEach(k => v[k] = form.elements[k].value.trim());
+      busy($('#psave', form), async () => { await Api.rpc('teacher_profile_save', { p: { ...v, schedule } }); toast('บันทึกข้อมูลครูและตารางสอนแล้ว', 'ok'); });
+    };
+  }
+
   /* ---------------- รายวิชา ---------------- */
   function subjectForm(s) {
     const v = s || { color: '#4f93d9', show_grade: false, show_rank: false };
@@ -573,14 +692,33 @@ const Teacher = (() => {
         }
       });
   }
+  // ลิงก์กลุ่ม LINE ต่อวิชา และต่อห้อง (นักเรียนเห็นเฉพาะวิชาที่ลง + ห้องตัวเอง)
+  async function lineForm(sub) {
+    const cur = await Api.rpc('teacher_line_links', { p_subject: sub.id });
+    const url = room => cur.find(x => x.room === room)?.url || '';
+    const ids = enrolled(sub.id);
+    const rms = [...new Set(db.students.filter(s => ids.has(s.sid)).map(s => roomOf(s)))].sort((a, b) => a.localeCompare(b, 'th', { numeric: true }));
+    const row = (room, label) => `<div><label class="f">${esc(label)}</label><input type="url" data-lr="${esc(room)}" value="${esc(url(room))}" placeholder="https://line.me/ti/g/…  หรือ  https://lin.ee/…" maxlength="300"></div>`;
+    const m = modal('กลุ่ม LINE · ' + sub.code + ' ' + sub.name,
+      `<div class="stack">${row('', 'กลุ่มของทั้งวิชา (ทุกห้อง)')}${rms.map(r => row(r, 'ห้อง ' + r)).join('')}
+      <div class="small dim">ว่างไว้ = ไม่มีลิงก์ · นักเรียนเห็นปุ่ม LINE ของวิชานี้กับของห้องตัวเองเท่านั้น · ใช้ได้เฉพาะลิงก์ LINE (https://line.me/… หรือ https://lin.ee/…)</div></div>`,
+      { foot: '<button class="btn primary" id="lsave">บันทึก</button>' });
+    $('#lsave', m.el).onclick = e => busy(e.target, async () => {
+      for (const i of $$('[data-lr]', m.el)) {
+        if (i.value.trim() !== url(i.dataset.lr)) await Api.rpc('teacher_line_save', { p_subject: sub.id, p_room: i.dataset.lr, p_url: i.value });
+      }
+      m.close(); toast('บันทึกลิงก์ LINE แล้ว', 'ok');
+    });
+  }
   function subjectsTab(box) {
     box.innerHTML = `<div class="stack"><div><button class="btn primary" id="add">+ รายวิชา</button></div><div class="grid">
       ${db.subjects.map(s => `<div class="card stack" style="border-top:5px solid ${esc(s.color)}">
         <div><span class="badge">${esc(s.code)}</span><h3>${esc(s.name)}</h3><div class="small dim">${esc(s.credit)} · นักเรียน ${enrolled(s.id).size} คน</div></div>
         <div class="row"><span class="badge ${s.show_grade ? 'ok' : ''}">เกรด: ${s.show_grade ? 'ประกาศแล้ว' : 'ยังไม่ประกาศ'}</span><span class="badge">อันดับ: ${s.show_rank ? 'แสดง' : 'ซ่อน'}</span></div>
-        <div class="row"><button class="btn sm" data-edit="${esc(s.id)}">แก้</button><button class="btn sm red" data-del="${esc(s.id)}">ลบ</button></div></div>`).join('')}
+        <div class="row"><button class="btn sm" data-edit="${esc(s.id)}">แก้</button><button class="btn sm" data-line="${esc(s.id)}">กลุ่ม LINE</button><button class="btn sm red" data-del="${esc(s.id)}">ลบ</button></div></div>`).join('')}
       </div></div>`;
     $('#add').onclick = () => subjectForm();
+    $$('[data-line]', box).forEach(b => b.onclick = () => lineForm(db.subjects.find(s => s.id === b.dataset.line)));
     $$('[data-edit]', box).forEach(b => b.onclick = () => subjectForm(db.subjects.find(s => s.id === b.dataset.edit)));
     $$('[data-del]', box).forEach(b => b.onclick = () => {
       const s = db.subjects.find(x => x.id === b.dataset.del);
@@ -627,10 +765,12 @@ const Teacher = (() => {
       ${field('ชื่อเว็บ', 'site', s.site, 'required', true)}${field('ชื่อครูผู้สอน', 'teacher', s.teacher)}${field('LINE', 'line', s.line)}
       ${field('ภาคเรียน', 'term', s.term, 'maxlength="20" placeholder="เช่น 2"')}${field('ปีการศึกษา', 'year', s.year, 'maxlength="20" placeholder="เช่น 2569"')}
       ${field('คำคมหน้าแรก', 'quote', s.quote, '', true)}<div class="full"><button class="btn primary">บันทึก</button></div></form>
+    <div id="tprof"></div>
     <form class="card form" id="colors" style="max-width:640px;margin-top:14px"><div class="full"><b>สีของเว็บ</b><div class="small dim">เลือกแล้วเห็นผลทันทีในเครื่องนี้ กด "บันทึกสีให้ทุกคน" เพื่อให้นักเรียนทุกคนเห็นสีเดียวกัน (ใช้ได้ทั้งโหมดสว่างและมืด)</div></div>
       <div class="full row" id="cpre" style="flex-wrap:wrap;gap:8px">${Colors.PRESETS.map((p, i) => `<button type="button" class="btn sm" data-p="${i}">${p[1] ? `<span style="display:inline-block;width:14px;height:14px;border-radius:50%;background:${p[1]};vertical-align:-2px;margin-right:6px"></span>` : ''}${esc(p[0])}</button>`).join('')}</div>
       ${[['c_main', 'สีหลัก (ปุ่ม ตัวเลือกที่เลือก)', '#4f82ad'], ['c_second', 'สีรอง (ไอคอน วงแหวนคะแนน)', '#9dc3e2'], ['c_bg', 'สีพื้นหลัง (เป็นโทนอ่อน/เข้มตามโหมด)', '#6a7a99']].map(([k, l, d]) => `<label class="field"><span>${l}</span><input type="color" name="${k}" value="${Colors.ok(s[k]) ? s[k] : d}" data-set="${Colors.ok(s[k]) ? 1 : 0}" style="height:44px;width:100%;padding:2px"></label>`).join('')}
       <div class="full row" style="gap:8px;flex-wrap:wrap"><button class="btn primary">บันทึกสีให้ทุกคน</button><button type="button" class="btn" id="creset">คืนค่าเดิม</button></div></form>`;
+    profileCard($('#tprof', box));
     const cur = () => ({ main: $('#colors [name=c_main]').dataset.set === '1' ? $('#colors [name=c_main]').value : '', second: $('#colors [name=c_second]').dataset.set === '1' ? $('#colors [name=c_second]').value : '', bg: $('#colors [name=c_bg]').dataset.set === '1' ? $('#colors [name=c_bg]').value : '' });
     $$('#colors input[type=color]').forEach(i => i.oninput = () => { i.dataset.set = 1; Colors.apply(cur()); });
     $$('#cpre [data-p]').forEach(b => b.onclick = () => {
@@ -655,7 +795,7 @@ const Teacher = (() => {
     const box = $('#tbody');
     if (!box) return;
     $$('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
-    const views = { scores: scoresTab, work: workTab, quizzes: el => Editor.tab(el, ctx), videos: el => VideoTeacher.tab(el, ctx), live: el => LiveTeacher.tab(el, ctx), attend: el => LiveTeacher.attendanceTab(el, ctx), students: studentsTab, requests: requestsTab, docs: docsTab, bonus: bonusTab, subjects: subjectsTab, posts: postsTab, settings: settingsTab };
+    const views = { scores: scoresTab, work: workTab, quizzes: el => Editor.tab(el, ctx), videos: el => VideoTeacher.tab(el, ctx), live: el => LiveTeacher.tab(el, ctx), attend: el => LiveTeacher.attendanceTab(el, ctx), students: studentsTab, requests: requestsTab, docs: docsTab, media: mediaTab, bonus: bonusTab, subjects: subjectsTab, posts: postsTab, settings: settingsTab };
     Promise.resolve(views[tab](box)).catch(e => toast(e.message, 'bad'));
   }
 
@@ -699,6 +839,9 @@ const Teacher = (() => {
     document.querySelector('.drawer-scrim').onclick = () => dr(false);
     $$('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; dr(false); draw(); });
     setReqBadge();
+    pollWork();
+    clearInterval(workTimer); workTimer = setInterval(pollWork, 120000);
+    if (!window._phWorkVis) { window._phWorkVis = true; document.addEventListener('visibilitychange', () => { if (!document.hidden) pollWork(); }); }
     draw();
   }
 

@@ -1,6 +1,6 @@
 // หน้าแรก (ก่อนเข้าระบบ) และหน้านักเรียน: คะแนน / แบบทดสอบ / ปฏิทิน
 const Student = (() => {
-  let data = null, works = [], alerts = [], subjectId = null, view = 'home', dl = { today: '', quizzes: [] };
+  let data = null, works = [], lines = [], tinfo = null, alerts = [], subjectId = null, view = 'home', dl = { today: '', quizzes: [] };
   let liveNow = [], liveVer = '', liveTimer = null, visBound = false;
 
   const WEEK = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
@@ -268,6 +268,60 @@ const Student = (() => {
       : '<div class="empty">ครูยังไม่ได้แนบเอกสารในวิชานี้</div>');
   }
 
+  const LINE_IC = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5.5" fill="#06C755"/><path fill="#fff" d="M12 4.6c-4.4 0-8 2.8-8 6.3 0 3.1 2.8 5.7 6.6 6.2.3.1.6.2.7.4.1.2.1.5 0 .8l-.1.6c0 .2-.2.8.7.4.9-.4 4.8-2.8 6.5-4.8 1.2-1.3 1.6-2.6 1.6-3.6 0-3.5-3.600-6.300-8-6.300z"/><text x="12" y="12.4" text-anchor="middle" font-size="4.3" font-weight="800" fill="#06C755" font-family="Arial,sans-serif">LINE</text></svg>';
+  // ข้อมูลครู + ตารางสอน (ให้นักเรียนตามหาครูได้)
+  const bkkNow = () => { const f = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Bangkok', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date());
+    const g = t => f.find(x => x.type === t).value; return { day: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].indexOf(g('weekday')) + 1, min: Number(g('hour')) % 24 * 60 + Number(g('minute')) }; };
+  function teacherModal() {
+    const t = tinfo || {};
+    const sch = t.schedule || [], cell = (d, p) => sch.find(x => x.d === d && x.p === p);
+    const n = bkkNow();
+    let here = '';
+    if (n.day >= 1) {
+      for (let p = 1; p <= 9; p++) { const [a, b] = periodMin(p), c = cell(n.day, p);
+        if (c && n.min >= a && n.min < b) { here = `${ICON.pin}<span>ตอนนี้ (คาบ ${p} · ${periodText(p)}) ครูสอน <b>${esc(c.s)}</b>${c.r ? ' · ห้อง <b>' + esc(c.r) + '</b>' : ''}</span>`; break; } }
+    }
+    const table = sch.length ? `<div class="wrap"><table class="tt"><thead><tr><th>คาบ</th>${PERIOD_DAYS.map(d => `<th>${d}</th>`).join('')}</tr></thead><tbody>${
+      Array.from({ length: 9 }, (_, i) => i + 1).map(p => `<tr><th class="small">${p}<br><span class="dim">${periodText(p)}</span></th>${[1, 2, 3, 4, 5].map(d => { const c = cell(d, p); const on = c && n.day === d && n.min >= periodMin(p)[0] && n.min < periodMin(p)[1];
+        return `<td class="${c ? 'has' : ''} ${on ? 'now' : ''}">${c ? `<b>${esc(c.s)}</b>${c.r ? '<div class="small">ห้อง ' + esc(c.r) + '</div>' : ''}` : ''}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`
+      : '<div class="small dim">ครูยังไม่ได้ใส่ตารางสอน</div>';
+    const row = (ic, label, html) => html ? `<div class="t-row">${ic}<span><b>${label}</b> ${html}</span></div>` : '';
+    modal('ข้อมูลครู', `<div class="stack">
+      <div class="row" style="align-items:center;gap:14px">${t.photo ? `<img class="t-photo" src="${esc(t.photo)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}
+        <div><h3 style="margin:0">${esc(t.name || 'ครูผู้สอน')}</h3>${t.about ? `<div class="small dim">${esc(t.about)}</div>` : ''}</div></div>
+      ${here ? `<div class="notice t-row">${here}</div>` : ''}
+      ${row(ICON.pin, 'ที่พบครู', esc(t.office || ''))}${row(ICON.phone, 'โทร', t.phone ? `<a href="tel:${esc(String(t.phone).replace(/[^0-9+]/g, ''))}">${esc(t.phone)}</a>` : '')}${row(ICON.mail, 'อีเมล', t.email ? `<a href="mailto:${esc(t.email)}">${esc(t.email)}</a>` : '')}
+      ${t.line_oa ? `<a class="btn line-row" href="${esc(t.line_oa)}" target="_blank" rel="noopener noreferrer"><span class="line-ic">${LINE_IC}</span><span>ติดต่อครูผ่าน LINE OA</span></a>` : ''}
+      <h4 style="margin:6px 0 0">ตารางสอน</h4>${table}</div>`, { wide: true });
+  }
+
+  // คลังสื่อ: แบบฝึกหัดเพิ่มเติม / ใบความรู้ / สื่อจำลอง (ไม่เก็บคะแนน)
+  async function mediaModal() {
+    const dlg = modal('คลังสื่อ', '<div class="empty">กำลังโหลด…</div>', { wide: true });
+    let list = [];
+    try { list = await Api.rpc('student_media', { p_token: Store.token }); } catch (e) { dlg.el.querySelector('.dbody').innerHTML = '<div class="empty">โหลดไม่สำเร็จ ลองใหม่อีกครั้ง</div>'; return; }
+    const KIND = { lesson: [ICON.file, 'ใบความรู้'], exercise: [ICON.pencil, 'แบบฝึกหัดเพิ่มเติม'], sim: [ICON.flask, 'สื่อจำลองอินเทอร์แอคทีฟ'] };
+    const subj = id => data.subjects.find(x => x.id === id)?.code || '';
+    const body = list.length ? Object.entries(KIND).map(([k, [ic, label]]) => { const l = list.filter(m => m.kind === k); return l.length ? `<h4 class="t-row" style="margin:10px 0 6px">${ic}<span>${label}</span></h4><div class="list">${l.map(m => `<div class="news-item">
+        <div class="row between"><b>${esc(m.title)}</b><span class="badge">${esc(subj(m.subject_id))}</span></div>
+        ${m.description ? `<div class="small">${esc(m.description)}</div>` : ''}${m.howto ? `<div class="small dim">วิธีใช้: ${esc(m.howto)}</div>` : ''}
+        <div style="margin-top:8px" class="row">${m.has_code ? `<button class="btn sm primary" data-sim="${esc(m.id)}">เปิดสื่อจำลอง</button>` : ''}${m.url ? `<a class="btn sm ${m.has_code ? '' : 'primary'}" href="${esc(m.url)}" target="_blank" rel="noopener noreferrer">${m.has_code ? 'เปิดเอกสารประกอบ' : 'เปิดดู'}</a>` : ''}</div></div>`).join('')}</div>` : ''; }).join('')
+      : '<div class="empty">ครูยังไม่ได้เพิ่มสื่อในวิชาที่คุณเรียน</div>';
+    dlg.el.querySelector('.dbody').innerHTML = body + '<div class="small dim center" style="margin-top:10px">สื่อในคลังนี้ไม่เก็บคะแนน เปิดดูหรือเล่นได้อิสระ</div>';
+    dlg.el.querySelectorAll('[data-sim]').forEach(b => b.onclick = async () => {
+      const m = list.find(x => x.id === b.dataset.sim);
+      b.disabled = true;
+      try {
+        const html = await Api.rpc('student_media_code', { p_token: Store.token, p_id: m.id });
+        if (!html) throw new Error('ไม่พบสื่อนี้');
+        let off = null;
+        const sim = modal(m.title, `${m.howto ? `<div class="notice small">วิธีใช้: ${esc(m.howto)}</div>` : ''}<div id="simbox"></div>`, { wide: true, onClose: () => off && off() });
+        off = Lab.mount(sim.el.querySelector('#simbox'), { kind: 'html', html, height: 0 });
+      } catch (e) { toast(e.message || 'เปิดไม่ได้', 'bad'); }
+      b.disabled = false;
+    });
+  }
+
   // อันดับ Quiz Live ในห้อง: 10 อันดับแรก + อันดับของตัวเอง
   /* ---- แบบฝึกหัด: ส่งไฟล์ PDF ให้ครูตรวจ ---- */
   const WORK_MAX_MB = 10;
@@ -375,8 +429,11 @@ const Student = (() => {
     const stat = (icon, label, value) => `<div class="card stat">${ICON[icon]}<div class="small dim">${label}</div><div class="v">${value}</div></div>`;
     const q = s.quiz;
     const u = data.student, C = 2 * Math.PI * 45, arc = Math.max(0, Math.min(1, Number(s.total) / (Number(s.max) || 100))) * C;
+    const lineTiles = s => lines.filter(l => l.subject_id === s.id).sort((a, b) => a.room.localeCompare(b.room)).map(l => `<a class="card click tile" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer"><span class="line-ic">${LINE_IC}</span><b>${l.room ? 'กลุ่ม LINE ห้อง ' + esc(l.room) : 'กลุ่ม LINE ของวิชา'}</b><span class="small dim">กดเพื่อเข้ากลุ่ม</span></a>`).join('');
     const tile = (attr, icon, title, sub) => `<button class="card click tile" ${attr}>${ICON[icon]}<b>${title}</b><span class="small dim">${sub}</span></button>`;
-    return `<div class="card hub">${greetCard(u)}${subjectBar}
+    const oa = tinfo && tinfo.line_oa ? `<a class="btn" href="${esc(tinfo.line_oa)}" target="_blank" rel="noopener noreferrer"><span class="line-ic">${LINE_IC}</span><span>ติดต่อครูผ่าน LINE</span></a>` : '';
+    const quick = `<div class="row quick-links"><button class="btn" data-teacher>${ICON.user}<span>ข้อมูลครู / ตารางสอน</span></button><button class="btn" data-media>${ICON.book}<span>คลังสื่อ (ไม่เก็บคะแนน)</span></button>${oa}</div>`;
+    return `<div class="card hub">${greetCard(u)}${quick}${subjectBar}
       <div class="sum">
         <div class="ring" role="img" aria-label="คะแนนรวม ${num(s.total)} จาก ${num(s.max)}">
           <svg viewBox="0 0 100 100" fill="none"><defs><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1">
@@ -389,6 +446,7 @@ const Student = (() => {
           <div class="g"><div class="k">เกรดที่คาดว่าจะได้</div><div class="v">${esc(s.expected_grade ?? '-')}</div></div>
           <div class="small dim gnote">${s.expected_pct != null ? 'ถ้าได้อัตราเดิมต่อไป ≈ ' + num(s.expected_pct) + '%' : 'ยังไม่มีคะแนนให้คำนวณ'}${st && st.rank ? ` · อันดับในห้อง ${st.rank}/${st.of}` : ''}</div></div></div>
       <div class="two tl">
+        ${lineTiles(s)}
         ${tile('data-attendance', 'calendar', 'การมาเรียน', 'คาบที่มา / ขาด')}
         ${tile('data-docs', 'file', 'เอกสารการเรียน', `${(data.docs || []).filter(d => d.subject_id === s.id).length} รายการ`)}
         ${tile('data-rank', 'trophy', 'อันดับ Quiz', 'แข่งกับเพื่อนในห้อง')}
@@ -465,6 +523,8 @@ const Student = (() => {
     $$('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
     $$('[data-attendance]').forEach(b => b.onclick = () => LiveStudent.attendancePage());
     $$('[data-docs]').forEach(b => b.onclick = () => docsModal(s));
+    $$('[data-teacher]').forEach(b => b.onclick = () => teacherModal());
+    $$('[data-media]').forEach(b => b.onclick = () => mediaModal());
     $$('[data-rank]').forEach(b => b.onclick = () => rankModal(s));
     $$('[data-bonus]').forEach(b => b.onclick = () => bonusModal(s));
     $$('[data-works]').forEach(b => b.onclick = () => worksModal(s));
@@ -482,6 +542,8 @@ const Student = (() => {
     alerts = await Api.rpc('student_att_alerts', { p_token: Store.token }).catch(() => []);
     dl = await Api.rpc('student_deadlines', { p_token: Store.token }).catch(() => ({ today: '', quizzes: [] }));
     works = await Api.rpc('student_assignments', { p_token: Store.token }).catch(() => []);
+    lines = await Api.rpc('student_line_links', { p_token: Store.token }).catch(() => []);
+    tinfo = await Api.rpc('student_teacher_info', { p_token: Store.token }).catch(() => null);
     const u = data.student;
     if (!data.subjects.some(s => s.id === subjectId)) subjectId = data.subjects[0]?.id || null;
     document.title = data.settings.site || 'EduSphere by TE.KET';
@@ -496,10 +558,19 @@ const Student = (() => {
     const postKey = p => 'p:' + p.id;
     const liveKey = l => 'lv:' + l.id;
     const vis = k => !hidden().includes(k);
+    // แจ้งเตือนเรื่องแบบฝึกหัด: ครูตรวจแล้ว / ส่งกลับให้แก้ / ครูทวงงาน / ใกล้ครบกำหนด (ใช้ข้อมูลที่โหลดไว้แล้ว ไม่ขอเพิ่ม)
+    const ago = t => t ? (Date.now() - new Date(t).getTime()) / 864e5 : 999;
+    const workNotes = () => { const out = [];
+      works.forEach(w => { const m = w.mine, subj = '[' + subjCode(w.subject_id) + '] ' + w.title;
+        if (m && m.status === 'checked' && ago(m.checked_at) <= 14) out.push({ k: 'wc:' + w.id + ':' + m.checked_at, icon: '✅', head: 'ครูตรวจงานแล้ว · ' + subj, line: m.score != null ? 'ได้ ' + m.score + (w.item_max ? ' / ' + w.item_max : '') + ' คะแนน' : '' });
+        if (m && m.status === 'returned' && ago(m.submitted_at) <= 30) out.push({ k: 'wr:' + w.id + ':' + m.submitted_at, icon: '↩️', head: 'ครูส่งกลับให้แก้ · ' + subj, line: m.note || 'แก้ไขแล้วส่งใหม่' });
+        if (w.nudged_at && ago(w.nudged_at) <= 14) out.push({ k: 'wn:' + w.id + ':' + w.nudged_at, icon: '📣', head: 'ครูทวงงาน · ' + subj, line: w.due ? 'กำหนดส่ง ' + thDate(w.due) + ' · ' + dueText(w.due) : 'ยังไม่ได้ส่ง' });
+        if (w.can_submit && w.due && (!m || m.status === 'returned') && daysLeft(w.due) <= 2 && daysLeft(w.due) >= 0) out.push({ k: 'wd:' + w.id + ':' + w.due, icon: '⏰', head: 'แบบฝึกหัดใกล้ครบกำหนด · ' + subj, line: 'กำหนดส่ง ' + thDate(w.due) + ' · ' + dueText(w.due) }); });
+      return out.filter(x => vis(x.k)); };
     const liveShown = () => liveNow.filter(l => vis(liveKey(l)));
     const unread = () => { const seen = localStorage.getItem(seenKey) || ''; const s2 = attSeen();
       return newsPosts().filter(p => vis(postKey(p)) && p.created_at > seen).length + alerts.filter(a => vis(attKey(a)) && !s2.includes(attKey(a))).length
-        + soon().filter(i => vis(dlKey(i)) && !s2.includes(dlKey(i))).length + liveShown().length; };
+        + soon().filter(i => vis(dlKey(i)) && !s2.includes(dlKey(i))).length + workNotes().filter(x => !s2.includes(x.k)).length + liveShown().length; };
     const bellDot = () => { const n = unread(); return n ? `<span class="dot">${n > 9 ? '9+' : n}</span>` : ''; };
     header(fullName(u), `ชั้น ${roomOf(u)} เลขที่ ${u.no ?? '-'} · ${u.sid}`,
       `<button class="round" id="bell" aria-label="แจ้งเตือนข่าวสาร" title="ข่าวสาร">${ICON.bell}${bellDot()}</button>`,
@@ -517,9 +588,10 @@ const Student = (() => {
       const posts = newsPosts().filter(p => vis(postKey(p)));
       const newsHtml2 = posts.map(p => item(postKey(p), `<div class="news-item"><div class="row between"><b>${esc(p.title)}</b></div>
         <div class="small" style="white-space:pre-line">${esc(p.body)}</div>${newsExtra(p)}</div>`)).join('');
-      const any = liveHtml || dlHtml || attHtml || newsHtml2;
-      const dlg = modal('ข่าวสาร', liveHtml + dlHtml + attHtml + newsHtml2 + (any ? '<div class="small dim center" style="margin-top:10px">กดค้างที่รายการ (หรือกดปุ่ม ✕) เพื่อลบออกจากการแจ้งเตือน</div>' : '<div class="empty">ยังไม่มีข่าวสาร</div>'));
-      localStorage.setItem('ph-att-seen', JSON.stringify([...alerts.map(attKey), ...soon().map(dlKey)]));
+      const wkHtml = workNotes().map(x => item(x.k, '<div class="news-item"><div class="row between"><b>' + x.icon + ' ' + esc(x.head) + '</b></div><div class="small">' + esc(x.line) + '</div><div style="margin-top:8px"><button class="btn sm" data-gowork>ไปที่แบบฝึกหัด</button></div></div>')).join('');
+      const any = liveHtml || wkHtml || dlHtml || attHtml || newsHtml2;
+      const dlg = modal('ข่าวสาร', liveHtml + wkHtml + dlHtml + attHtml + newsHtml2 + (any ? '<div class="small dim center" style="margin-top:10px">กดค้างที่รายการ (หรือกดปุ่ม ✕) เพื่อลบออกจากการแจ้งเตือน</div>' : '<div class="empty">ยังไม่มีข่าวสาร</div>'));
+      localStorage.setItem('ph-att-seen', JSON.stringify([...alerts.map(attKey), ...soon().map(dlKey), ...workNotes().map(x => x.k)]));
       const latest = newsPosts().map(p => p.created_at).sort().pop();
       if (latest) localStorage.setItem(seenKey, latest);
       liveNow.forEach(l => { sessionStorage.setItem('ph-live-seen', JSON.stringify([...new Set([...JSON.parse(sessionStorage.getItem('ph-live-seen') || '[]'), l.id])])); });
@@ -529,6 +601,7 @@ const Student = (() => {
       const drop = el => { hide(el.dataset.k); el.classList.add('gone'); setTimeout(() => el.remove(), 200); liveBanner(); };
       document.querySelectorAll('.bell-it').forEach(el => {
         el.querySelector('[data-del]').onclick = () => drop(el);
+        el.querySelector('[data-gowork]')?.addEventListener('click', () => dlg.close());
         el.querySelector('[data-golive]')?.addEventListener('click', () => { dlg.close(); App.go('live'); });
         let t = null, moved = false, x0 = 0, y0 = 0;
         const clear = () => { clearTimeout(t); t = null; el.classList.remove('pressing'); };
@@ -560,15 +633,18 @@ const Student = (() => {
       if (!document.getElementById('bell')) { document.getElementById('live-alert')?.remove(); return; }   // ออกจากหน้านักเรียนแล้ว
       try {
         if (!document.hidden && Store.token) {
+          if (++workTick % 5 === 0) await refreshWorks();
           const r = await Api.rpc('live_find', { p_token: Store.token, p_known: liveVer, p_quiz: false });
           if (!r.same) { liveVer = r.v; liveNow = r.sessions || []; liveBanner(); }
         }
       } catch (e) { /* ครั้งหน้าลองใหม่ */ }
       liveTimer = setTimeout(livePoll, 30000);
     }
+    const refreshWorks = async () => { try { works = await Api.rpc('student_assignments', { p_token: Store.token }); liveBanner(); } catch (e) { /* ครั้งหน้า */ } };
+    let workTick = 0;
     liveNow = []; liveVer = '';
     livePoll();
-    if (!visBound) { visBound = true; document.addEventListener('visibilitychange', () => { if (!document.hidden && document.getElementById('bell')) livePoll(); }); }
+    if (!visBound) { visBound = true; document.addEventListener('visibilitychange', () => { if (!document.hidden && document.getElementById('bell')) { workTick = 4; livePoll(); } }); }
     $('#out').onclick = () => busy($('#out'), async () => {
       await Api.rpc('student_logout', { p_token: Store.token });
       Store.token = null; subjectId = null; view = 'home';

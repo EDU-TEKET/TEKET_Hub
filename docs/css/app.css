@@ -368,3 +368,43 @@ body:has(.hub) .bar{max-width:752px}
 @keyframes lvIn{from{opacity:0;transform:translate(-50%,-14px)}to{opacity:1;transform:translate(-50%,0)}}
 @keyframes lvPing{0%{box-shadow:0 0 0 0 rgba(255,255,255,.7)}100%{box-shadow:0 0 0 12px rgba(255,255,255,0)}}
 @media(prefers-reduced-motion:reduce){#live-alert,#live-alert .lv-ping{animation:none}}
+
+/* ตารางคะแนน: คอลัมน์ชื่อที่ตรึงไว้ต้องทึบ (โหมดมืดการ์ดโปร่งใส เลื่อนแล้วตัวหนังสือคอลัมน์อื่นทับกัน) */
+.wrap th.sticky,.wrap td.sticky{background:#fff;box-shadow:6px 0 8px -6px rgba(0,0,0,.18)}
+:root[data-theme=dark] .wrap th.sticky,:root[data-theme=dark] .wrap td.sticky{background:#2b3748;box-shadow:6px 0 8px -6px rgba(0,0,0,.55)}
+@media(max-width:640px){
+  .wrap td.sticky,.wrap th.sticky{white-space:normal;min-width:118px;max-width:150px;padding-left:10px;padding-right:8px;line-height:1.25}
+  .wrap td.sticky{font-size:13px}
+}
+@media print{.wrap th.sticky,.wrap td.sticky{background:#fff;box-shadow:none}}
+
+/* สมุดคะแนน: ตารางเลื่อนในกรอบเอง หัวตารางล็อกไว้ด้านบน ไม่เลื่อนตามแถว */
+.scorewrap{max-height:calc(100dvh - 130px);overflow:auto;overscroll-behavior:contain}
+.scorewrap thead th{position:sticky;top:0;z-index:3;background:#fff;box-shadow:0 1px 0 var(--line)}
+.scorewrap thead th.sticky{z-index:5}
+.scorewrap td.sticky{z-index:2}
+:root[data-theme=dark] .scorewrap thead th{background:#2b3748}
+@media print{.scorewrap{max-height:none;overflow:visible}.scorewrap thead th{position:static;box-shadow:none}}
+
+/* ปุ่มกลุ่ม LINE ในการ์ดวิชา */
+.hub a.card.tile{text-decoration:none;color:inherit}
+.line-ic{display:inline-flex;width:26px;height:26px}
+.line-ic svg{width:26px;height:26px;color:#06C755;margin:0}
+
+/* ปุ่มลัด ข้อมูลครู / คลังสื่อ / LINE OA + ตารางสอน */
+.quick-links{gap:8px;margin:10px 0;flex-wrap:wrap}
+.quick-links .btn{flex:1 1 200px;justify-content:center;min-height:44px}
+.t-photo{width:84px;height:84px;border-radius:50%;object-fit:cover;flex:none;border:3px solid var(--line,#ddd)}
+table.tt{border-collapse:collapse;width:100%;min-width:560px}
+table.tt th,table.tt td{border:1px solid var(--line,#ddd);padding:6px 8px;text-align:center;vertical-align:top;font-size:13px}
+table.tt td.has{background:rgba(79,130,173,.12)}
+table.tt td.now{outline:3px solid #06C755;outline-offset:-3px;background:rgba(6,199,85,.15)}
+
+.quick-links .btn{display:inline-flex;align-items:center;gap:8px}
+.quick-links .btn svg{color:var(--blue-strong);flex:none}
+.quick-links .line-ic,.btn.line-row .line-ic{display:inline-flex;width:22px;height:22px;flex:none}
+.quick-links .line-ic svg,.btn.line-row .line-ic svg{width:22px;height:22px;color:inherit}
+.btn.line-row{display:inline-flex;align-items:center;gap:8px;justify-content:center;min-height:44px}
+.t-row{display:flex;align-items:center;gap:8px}
+.t-row>svg{color:var(--blue-strong);flex:none}
+h4.t-row svg{width:20px;height:20px}
